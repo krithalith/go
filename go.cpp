@@ -73,33 +73,55 @@ struct RawGame {
         }
     }
 
-    // TODO: No guarantees about state after bad play.
-    int play(int m, int n) {
-        player      = 3 - player;
-        int badPlay = 0;
+    // Play move for current player with optional ko check. Invalid move does not alter RawGame and returns 1.
+    int play(int m, int n, int checkKo = 1) {
         if (m < 0 || m >= M || n < 0 || n >= N) { // Any out-of-board play is pass.
+            player = 3 - player;
             pass += 1;
+            ko  = 0;
+            koM = 0;
+            koN = 0;
+        } else if (b[m][n] || (ko && koM == m && koN == n)) { // Disallow play on stone or ko spot.
+            return 1;
         } else {
-            pass = 0;
-            if (b[m][n] || (ko && koM == m && koN == n)) { // Disallow play on stone or ko spot.
-                badPlay = 1;
-            } else {
-                b[m][n]               = player;
-                std::array<int, 2> cp = {m, n};
+            auto origBoard        = b;
+            b[m][n]               = player;
+            std::array<int, 2> cp = {m, n};
+            for (auto np : std::vector<std::array<int, 2>>{
+                     {cp[0] + 1, cp[1]}, {cp[0] - 1, cp[1]}, {cp[0], cp[1] + 1}, {cp[0], cp[1] - 1}}) {
+                if (np[0] >= 0 && np[0] < M && np[1] >= 0 && np[1] < N) {
+                    if (b[np[0]][np[1]] == 3 - player && !reaches(np[0], np[1], 0)) { capture(np[0], np[1]); }
+                }
+            }
+            if (!reaches(m, n, 0)) {
+                b[m][n] = 0;
+                return 1; // No suicide
+            }
+            player = 3 - player;
+            pass   = 0;
+            ko     = 0;
+            koM    = 0;
+            koN    = 0;
+
+            // Recognize ko (naive): empty space when played WOULD give board repetition.
+            if (checkKo) {
                 for (auto np : std::vector<std::array<int, 2>>{
                          {cp[0] + 1, cp[1]}, {cp[0] - 1, cp[1]}, {cp[0], cp[1] + 1}, {cp[0], cp[1] - 1}}) {
-                    if (np[0] >= 0 && np[0] < M && np[1] >= 0 && np[1] < N) { 
-                        if (b[np[0]][np[1]] == 3 - player && !reaches(np[0], np[1], 0)) capture(np[0], np[1]);
+                    if (b[np[0]][np[1]] == 0) {
+                        auto rawGameCopy = *this;
+                        rawGameCopy.play(np[0], np[1], 0); // Do not check ko to avoid recursion.
+                        if (rawGameCopy.b == origBoard) {
+                            ko  = 1;
+                            koM = np[0];
+                            koN = np[1];
+                        }
+                        break;
                     }
-                    if (!reaches(m, n, 0)) badPlay = 1; // No suicide
                 }
-                // TODO: Recognize ko.
             }
         }
-        ko  = 0;
-        koM = 0;
-        koN = 0;
-        return badPlay;
+
+        return 0;
     }
 
     void print() const {
@@ -139,8 +161,18 @@ int main() {
     game.play(1, 3);
     game.play(-1, 0);
     game.play(0, 2);
-    game.play(-1, 0);
     game.play(0, 4);
+    game.play(1, 4);
+    game.play(-1, 0);
+    game.play(0, 5);
+
+    game.play(0, 4);
+    game.play(-1, 4);
+    printf("got res %d\n", game.play(0, 3));
+    game.play(-1, 4);
+    game.play(2, 5);
+    game.play(1, 5);
+    printf("got res %d\n", game.play(2, 5));
 
     game.print();
     return 0;
