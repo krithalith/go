@@ -10,10 +10,10 @@ using u64 = unsigned long long int;
 struct int2 {
     int m;
     int n;
-    bool operator==(const int2&) const = default;
+    bool operator==(const int2 &) const = default;
 };
 static constexpr int2 NO_KO = {-1, -1};
-enum struct PlayResult { VALID = 2, INVALID = 3, WIN = 1, DRAW = 0, LOSS = -1};
+enum struct PlayResult { VALID = 2, INVALID = 3, WIN = 1, DRAW = 0, LOSS = -1 }; // TODO: Remove INVALID?
 
 template <int M = 2, int N = M>
 struct Board : std::array<std::array<u8, N>, M> {
@@ -23,15 +23,18 @@ struct Board : std::array<std::array<u8, N>, M> {
     const u8 &operator[](int2 idx) const { return Base::operator[](idx.m)[idx.n]; }
 };
 
-template <int M = 2, int N = M, float komi = 0.5f, bool UseHist = true>
+// TODO: Add superko variants.
+template <int M = 2, int N = M, float komi = 0.5f, int NPass = 2, bool UseHist = true>
 struct Game {
     Board<M, N> b{};
     int player = 1;
     int pass   = 0;
     int2 koP   = NO_KO;
-    std::vector<Game<M, N, komi, false>> hist{};
+    std::vector<Game<M, N, komi, NPass, false>> hist{};
 
-    auto this_histless() const { return Game<M, N, komi, false>{.b = b, .player = player, .pass = pass, .koP = koP}; }
+    auto this_histless() const {
+        return Game<M, N, komi, NPass, false>{.b = b, .player = player, .pass = pass, .koP = koP};
+    }
 
     static inline std::vector<int2> neighbors(int2 p) {
         std::vector<int2> n{};
@@ -42,21 +45,22 @@ struct Game {
         return n;
     }
 
-    int reaches(int2 p, int tarC) const {
+    int reaches(int2 p, int tarC) { // Check if point reaches color. Auto-captures if color 0 is not reached!
         Board<M, N> visited{};
         visited[p] = 1;
         std::vector<int2> extent{p};
         int frontier = 0;
+        auto curC    = b[p];
 
-        if (b[p] == tarC) return 1;
+        if (curC == tarC) return 1;
 
         while (1) {
             int curSize = extent.size();
-            if (frontier == curSize) return 0;
+            if (frontier == curSize) break;
             for (int i = frontier; i < curSize; i++) {
                 for (auto np : neighbors(extent[i])) {
                     if (b[np] == tarC) return 1;
-                    if (b[np] == b[p] && !visited[np]) {
+                    if (b[np] == curC && !visited[np]) {
                         visited[np] = 1;
                         extent.push_back(np);
                     }
@@ -64,54 +68,31 @@ struct Game {
             }
             frontier = curSize;
         }
+
+        if (tarC == 0)
+            for (auto np : extent) b[np] = 0; // Auto-capture when no libs.
+
+        return 0;
     }
 
-    void capture(int2 p) {
-        std::vector<int2> extent{p};
-        int frontier = 0;
-        auto curC = b[p];
-        b[p] = 0;
-
-        while (1) {
-            int curSize = extent.size();
-            if (frontier == curSize) break;
-            for (int i = frontier; i < curSize; i++) {
-                for (auto np : neighbors(extent[i])) {
-                    if (b[np] == curC) {
-                        b[np] = 0;
-                        extent.push_back(np);
-                    }
-                }
-            }
-            frontier = curSize;
-        }
-    }
-
-    PlayResult score() const {
+    PlayResult score() {
         float value = 0;
-        int2 p = {0, 0};
+        int2 p      = {0, 0};
         for (p.m = 0; p.m < M; p.m++) {
             for (p.n = 0; p.n < N; p.n++) {
                 if (b[p] == 1) value++;
                 if (b[p] == 2) value--;
-                if (b[p] == 0) {
-                    int reaches1 = reaches(p, 1);
-                    int reaches2 = reaches(p, 2);
-                    if (reaches1 && !reaches2) value++;
-                    if (reaches2 && !reaches1) value--;
-                }
+                if (b[p] == 0) value += reaches(p, 1) - reaches(p, 2); // TODO: inefficient.
             }
         }
-
         printf("rawScore %.3f\n", value); // TODO: Debug statement.
 
         value += komi;
-
         return (value > 0 ? PlayResult::WIN : PlayResult::LOSS);
     }
 
     // Play move for current player with optional ko check. Invalid move does not alter Game.
-    // TODO: Game end results give no guarantees about game condition.
+    // TODO: Game end results give no guarantees about game condition!
     PlayResult play(int2 p, int checkKo = 1) {
         auto orig_histless = this_histless();
 
@@ -122,18 +103,14 @@ struct Game {
         } else if (b[p] || (p == koP)) { // Disallow play on stone or ko spot.
             return PlayResult::INVALID;
         } else {
-            auto origBoard = b;
-            b[p]    = player;
-            for (auto np : neighbors(p)) {
-                if (b[np] == 3 - player && !reaches(np, 0)) capture(np);
-            }
-            if (!reaches(p, 0)) {
-                b[p] = 0;
-                return PlayResult::INVALID; // No suicide
-            }
+            b[p] = player;
+            for (auto np : neighbors(p))
+                if (b[np] == 3 - player) reaches(np, 0);    // Capture opponent chains.
+            if (!reaches(p, 0)) return PlayResult::INVALID; // Bans suicide and restores board!
+
             player = 3 - player;
             pass   = 0;
-            koP = NO_KO;
+            koP    = NO_KO;
 
             if (checkKo) { // Recognize ko (naive): empty space when played WOULD give board repetition.
                 for (auto np : neighbors(p)) {
@@ -147,15 +124,13 @@ struct Game {
             }
         }
 
-        for (auto &h : hist) { // Draw superko
-            if (b == h.b && player == h.player && pass == h.pass && koP == h.koP) {
-                return PlayResult::DRAW;
-            }
+        for (auto &h : hist) { // Draw superko, TODO: missing one move in hist for superko draw?
+            if (b == h.b && player == h.player && pass == h.pass && koP == h.koP) { return PlayResult::DRAW; }
         }
 
         if (UseHist) hist.push_back(orig_histless);
 
-        if (pass == 2) return score(); // 2-pass game end
+        if (pass == NPass) return score(); // N-pass game end
 
         return PlayResult::VALID;
     }
@@ -177,7 +152,8 @@ struct Game {
 int main() {
     Game<6> game{};
 
-    for (auto p : std::vector<int2>{{0, 3}, {0, 4}, {1, 4}, {1, 5}, {0, 5}, {0, 4}, {-1, 4}, {-1, 4}}) {
+    for (auto p :
+         std::vector<int2>{{0, 3}, {0, 4}, {1, 4}, {1, 5}, {0, 5}, {0, 4}, {-1, 4}, {-1, 4}, {1, 1}, {2, 5}, {0, 4}}) {
         printf("got res %d:\n", static_cast<int>(game.play(p)));
         game.printCur();
     }
