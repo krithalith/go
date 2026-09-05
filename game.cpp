@@ -2,11 +2,7 @@
 #include <array>
 #include <vector>
 
-using s8  = char;
 using u8  = unsigned char;
-using u32 = unsigned int;
-using u64 = unsigned long long int;
-
 struct int2 {
     int m, n;
     bool operator==(const int2 &) const = default;
@@ -86,11 +82,11 @@ struct Game {
         }
         printf("rawScore %.3f\n", value); // TODO: Debug statement.
 
-        value += komi;
+        value -= komi; // Komi is for white so counts negative for black!
         return (value > 0 ? PlayResult::WIN : PlayResult::LOSS);
     }
 
-    // Play move for current player with optional ko check. Invalid move does not alter Game.
+    // Play move for current player with optional ko check.
     // TODO: Add notion of unperturbed game.
     // TODO: History only extended for VALID moves with no result.
     PlayResult play(int2 p, int checkKo = 1) {
@@ -101,13 +97,13 @@ struct Game {
             player = 3 - player;
             pass += 1;
             koP = NO_KO;
-        } else if (b[p] || (p == koP)) { // Disallow play on stone or ko spot.
-            return curLoss;
+        } else if (b[p] || (p == koP)) {
+            return curLoss; // Disallow play on stone or ko spot, game unperturbed.
         } else {
             b[p] = player;
             for (auto np : neighbors(p))
                 if (b[np] == 3 - player) reaches(np, 0); // Capture opponent chains.
-            if (!reaches(p, 0)) return curLoss; // Bans suicide and restores board!
+            if (!reaches(p, 0)) return curLoss; // Ban suicide, game may be perturbed!
 
             player = 3 - player;
             pass   = 0;
