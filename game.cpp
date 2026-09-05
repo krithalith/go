@@ -8,12 +8,11 @@ using u32 = unsigned int;
 using u64 = unsigned long long int;
 
 struct int2 {
-    int m;
-    int n;
+    int m, n;
     bool operator==(const int2 &) const = default;
 };
 static constexpr int2 NO_KO = {-1, -1};
-enum struct PlayResult { VALID = 2, INVALID = 3, WIN = 1, DRAW = 0, LOSS = -1 }; // TODO: Remove INVALID?
+enum struct PlayResult { VALID = 2, WIN = 1, DRAW = 0, LOSS = -1 }; // TODO: Add notion of unperturbed game.
 
 template <int M = 2, int N = M>
 struct Board : std::array<std::array<u8, N>, M> {
@@ -92,21 +91,23 @@ struct Game {
     }
 
     // Play move for current player with optional ko check. Invalid move does not alter Game.
-    // TODO: Game end results give no guarantees about game condition!
+    // TODO: Add notion of unperturbed game.
+    // TODO: History only extended for VALID moves with no result.
     PlayResult play(int2 p, int checkKo = 1) {
         auto orig_histless = this_histless();
+        auto curLoss = player == 1 ? PlayResult::LOSS : PlayResult::WIN;
 
         if (p.m < 0 || p.m >= M || p.n < 0 || p.n >= N) { // Any out-of-board play is pass.
             player = 3 - player;
             pass += 1;
             koP = NO_KO;
         } else if (b[p] || (p == koP)) { // Disallow play on stone or ko spot.
-            return PlayResult::INVALID;
+            return curLoss;
         } else {
             b[p] = player;
             for (auto np : neighbors(p))
-                if (b[np] == 3 - player) reaches(np, 0);    // Capture opponent chains.
-            if (!reaches(p, 0)) return PlayResult::INVALID; // Bans suicide and restores board!
+                if (b[np] == 3 - player) reaches(np, 0); // Capture opponent chains.
+            if (!reaches(p, 0)) return curLoss; // Bans suicide and restores board!
 
             player = 3 - player;
             pass   = 0;
@@ -124,13 +125,13 @@ struct Game {
             }
         }
 
-        for (auto &h : hist) { // Draw superko, TODO: missing one move in hist for superko draw?
+        for (auto &h : hist) { // Draw superko.
             if (b == h.b && player == h.player && pass == h.pass && koP == h.koP) { return PlayResult::DRAW; }
         }
 
-        if (UseHist) hist.push_back(orig_histless);
+        if (pass == NPass) return score(); // N-pass game end.
 
-        if (pass == NPass) return score(); // N-pass game end
+        if (UseHist) hist.push_back(orig_histless);
 
         return PlayResult::VALID;
     }
