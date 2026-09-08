@@ -1,34 +1,16 @@
-#include "stdio.h"
-#include <array>
-#include <vector>
-
-using u8  = unsigned char;
-struct int2 {
-    int m, n;
-    bool operator==(const int2 &) const = default;
-};
-static constexpr int2 NO_KO = {-1, -1};
-enum struct PlayResult { VALID = 2, WIN = 1, DRAW = 0, LOSS = -1 }; // TODO: Add notion of unperturbed game.
-
-template <int M = 2, int N = M>
-struct Board : std::array<std::array<u8, N>, M> {
-    using Base = std::array<std::array<u8, N>, M>;
-    using Base::operator[];
-    u8 &operator[](int2 idx) { return Base::operator[](idx.m)[idx.n]; }
-    const u8 &operator[](int2 idx) const { return Base::operator[](idx.m)[idx.n]; }
-};
+#include "core.hpp"
 
 // TODO: Add superko variants.
 template <int M = 2, int N = M, float komi = 0.5f, int NPass = 2, bool UseHist = true>
-struct Game {
+struct RefGame {
     Board<M, N> b{};
     int player = 1;
     int pass   = 0;
     int2 koP   = NO_KO;
-    std::vector<Game<M, N, komi, NPass, false>> hist{};
+    std::vector<RefGame<M, N, komi, NPass, false>> hist{};
 
     auto this_histless() const {
-        return Game<M, N, komi, NPass, false>{.b = b, .player = player, .pass = pass, .koP = koP};
+        return RefGame<M, N, komi, NPass, false>{.b = b, .player = player, .pass = pass, .koP = koP};
     }
 
     static inline std::vector<int2> neighbors(int2 p) {
@@ -145,15 +127,3 @@ struct Game {
         printCur();
     }
 };
-
-int main() {
-    Game<6> game{};
-
-    for (auto p :
-         std::vector<int2>{{0, 3}, {0, 4}, {1, 4}, {1, 5}, {0, 5}, {0, 4}, {-1, 4}, {-1, 4}, {1, 1}, {2, 5}, {0, 4}}) {
-        printf("got res %d:\n", static_cast<int>(game.play(p)));
-        game.printCur();
-    }
-
-    return 0;
-}
