@@ -1,14 +1,15 @@
+#pragma once
 #include "stdio.h"
 #include <array>
 #include <vector>
 
-using u8  = unsigned char;
+using u8 = unsigned char;
 struct int2 {
     int m, n;
     bool operator==(const int2 &) const = default;
 };
-static constexpr int2 NO_KO = {-1, -1};
-enum struct PlayResult { VALID = 2, WIN = 1, DRAW = 0, LOSS = -1 }; // TODO: Add notion of unperturbed game.
+static constexpr int2 NO_KO = {-1, -1};                      // TODO: unscope vars...
+enum PlayResult { OTHER = 2, WIN = 1, DRAW = 0, LOSS = -1 }; // TODO: Add notion of unperturbed game.
 
 template <int M = 2, int N = M>
 struct Board : std::array<std::array<u8, N>, M> {

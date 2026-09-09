@@ -1,16 +1,19 @@
+#pragma once
 #include "core.hpp"
 
 // TODO: Add superko variants.
-template <int M = 2, int N = M, float komi = 0.5f, int NPass = 2, bool UseHist = true>
+template <int M_ = 2, int N_ = M_, float Komi = 0.5f, int NPass = 2, PlayResult SuperKoRes = DRAW, bool UseHist = true>
 struct RefGame {
+    static constexpr int M = M_;
+    static constexpr int N = N_;
     Board<M, N> b{};
     int player = 1;
     int pass   = 0;
     int2 koP   = NO_KO;
-    std::vector<RefGame<M, N, komi, NPass, false>> hist{};
+    std::vector<RefGame<M, N, Komi, NPass, SuperKoRes, false>> hist{};
 
     auto this_histless() const {
-        return RefGame<M, N, komi, NPass, false>{.b = b, .player = player, .pass = pass, .koP = koP};
+        return RefGame<M, N, Komi, NPass, SuperKoRes, false>{.b = b, .player = player, .pass = pass, .koP = koP};
     }
 
     static inline std::vector<int2> neighbors(int2 p) {
@@ -62,18 +65,17 @@ struct RefGame {
                 if (b[p] == 0) value += reaches(p, 1) - reaches(p, 2); // TODO: inefficient.
             }
         }
-        printf("rawScore %.3f\n", value); // TODO: Debug statement.
 
-        value -= komi; // Komi is for white so counts negative for black!
-        return (value > 0 ? PlayResult::WIN : PlayResult::LOSS);
+        value -= Komi; // Komi is for white so counts negative for black!
+        return (value > 0 ? WIN : LOSS);
     }
 
     // Play move for current player with optional ko check.
     // TODO: Add notion of unperturbed game.
-    // TODO: History only extended for VALID moves with no result.
+    // TODO: History only extended for valid moves with no result (OTHER).
     PlayResult play(int2 p, int checkKo = 1) {
         auto orig_histless = this_histless();
-        auto curLoss = player == 1 ? PlayResult::LOSS : PlayResult::WIN;
+        auto curLoss       = player == 1 ? LOSS : WIN;
 
         if (p.m < 0 || p.m >= M || p.n < 0 || p.n >= N) { // Any out-of-board play is pass.
             player = 3 - player;
@@ -85,7 +87,7 @@ struct RefGame {
             b[p] = player;
             for (auto np : neighbors(p))
                 if (b[np] == 3 - player) reaches(np, 0); // Capture opponent chains.
-            if (!reaches(p, 0)) return curLoss; // Ban suicide, game may be perturbed!
+            if (!reaches(p, 0)) return curLoss;          // Ban suicide, game may be perturbed!
 
             player = 3 - player;
             pass   = 0;
@@ -103,15 +105,17 @@ struct RefGame {
             }
         }
 
-        for (auto &h : hist) { // Draw superko.
-            if (b == h.b && player == h.player && pass == h.pass && koP == h.koP) { return PlayResult::DRAW; }
+        for (auto &h : hist) { // Detect superko and adjudicate.
+            if (b == h.b && player == h.player && pass == h.pass && koP == h.koP) {
+                return SuperKoRes == OTHER ? curLoss : SuperKoRes;
+            }
         }
 
         if (pass == NPass) return score(); // N-pass game end.
 
         if (UseHist) hist.push_back(orig_histless);
 
-        return PlayResult::VALID;
+        return OTHER;
     }
 
     void printCur() const {
