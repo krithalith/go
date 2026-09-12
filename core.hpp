@@ -2,6 +2,8 @@
 #include "stdio.h"
 #include <array>
 #include <vector>
+#include <functional>
+#include <algorithm>
 
 using u8 = unsigned char;
 struct int2 {
