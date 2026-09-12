@@ -2,10 +2,11 @@
 #include "core.hpp"
 
 // TODO: Add superko variants.
-template <int M_ = 2, int N_ = M_, float Komi = 0.5f, int NPass = 2, PlayResult SuperKoRes = DRAW, bool UseHist = true>
+template <int M_ = 2, int N_ = M_, float Komi_ = 0.5f, int NPass = 2, PlayResult SuperKoRes = DRAW, bool UseHist = true>
 struct RefGame {
     static constexpr int M = M_;
     static constexpr int N = N_;
+    static constexpr float Komi = Komi_;
     Board<M, N> b{};
     int player = 1;
     int pass   = 0;
@@ -67,6 +68,7 @@ struct RefGame {
         }
 
         value -= Komi; // Komi is for white so counts negative for black!
+        if (value == 0) return DRAW;
         return (value > 0 ? WIN : LOSS);
     }
 
