@@ -206,10 +206,11 @@ static void test_scoring() {
         auto r = g.play(PASS_MOVE);
         check_result("final pass: 1 - 0.5 = +0.5 -> WIN", r, WIN);
     }
-    { // Komi = 1.0f: exact tie after komi (1 - 1 = 0) -- NOT > 0 -> LOSS (current behaviour).
+    { // Komi = 1.0f: exact tie after komi (1 - 1 = 0) -> DRAW.
         RefGame<1, 4, 1.0f> g{};
         setup(g, {0, 0}, "Black"); setup(g, {0, 3}, "White"); setup(g, {0, 1}, "Black");
-        note("Same shape, komi=1.0: 1 - 1 = 0 exactly. DRAW.");
+        note("Same shape, komi=1.0: 1 - 1 = 0 exactly -> an exact tie now");
+        note("resolves to DRAW.");
         setup(g, PASS_MOVE, "White passes");
         auto r = g.play(PASS_MOVE);
         check_result("final pass: exact tie -> DRAW", r, DRAW);
@@ -245,7 +246,102 @@ static void test_scoring() {
 }
 
 // ===========================================================================
-// 5. SUICIDE HANDLING
+// 5. NPass=3: A PASS CAN SERVE AS A KO BUFFER WITHOUT ENABLING HABITUAL
+//    DOUBLE-PASSING
+// ===========================================================================
+// Under the plain 2-pass rule, a player who is ko-blocked and wants to use a
+// pass as their "elsewhere" move can be defeated simply by the opponent also
+// passing right back -- the game ends on the spot, before the ko-blocked
+// player ever gets a turn to retake. NPass=3 fixes this, but naively always
+// requiring a 3rd pass reopens a different problem: nothing then stops BOTH
+// sides habitually double-passing before every real move, for free.
+//
+// The rule implemented here threads the needle without any extra persistent
+// state: two consecutive passes end the game immediately UNLESS the specific
+// position that started the pass streak had an active ko (checked by
+// consulting hist.back(), which -- at the moment the second pass is being
+// processed -- is exactly the position from two plies back, since nothing
+// has been pushed for the second pass itself yet). No new state is needed
+// because that fact was already sitting in ordinary history.
+static void test_npass3_ko_aware_double_pass() {
+    section("NPass=3: pass-as-ko-buffer survives an immediate double-pass");
+
+    note("(a) Baseline: an ORDINARY double pass, with nothing ko-related");
+    note("behind it, still ends the game immediately at 2 passes, exactly");
+    note("as it would under plain NPass=2 -- NPass=3 doesn't, by itself,");
+    note("invite gratuitous extra passing.");
+    {
+        RefGame<3, 3, 0.5f, /*NPass=*/3> g{};
+        setup(g, {0, 0}, "Black plays a real stone (no ko involved)");
+        setup(g, PASS_MOVE, "White passes");
+        show(g, "before the 2nd pass -- Black has 1 stone, no ko in sight");
+        auto r = g.play(PASS_MOVE);
+        check_result("2nd pass with no ko reason ends the game", r, WIN);
+    }
+
+    note("(b) The actual point of the feature: White captures a ko (setting");
+    note("koP), Black -- with no good ko threat -- passes as a buffer, and");
+    note("White ALSO passes right back. Under plain NPass=2 this would end");
+    note("the game right here, locking in White's capture. Under this rule,");
+    note("the pass streak started from a position where koP WAS active, so");
+    note("the game does NOT end -- Black gets their turn and can retake.");
+    {
+        RefGame<6, 6, 0.5f, /*NPass=*/3> g{};
+        setup(g, {2, 2}, "Black: lone stone");
+        setup(g, {1, 2}, "White: wall"); setup(g, {1, 3}, "Black: wall");
+        setup(g, {3, 2}, "White: wall"); setup(g, {3, 3}, "Black: wall");
+        setup(g, {2, 1}, "White: wall"); setup(g, {2, 4}, "Black: wall");
+        setup(g, {2, 3}, "White captures the ko -- koP is now (2,2)");
+        show(g, "White has captured; koP is active; Black is blocked");
+
+        auto r1 = g.play(PASS_MOVE); // Black's buffering pass
+        check_result("Black passes as a ko buffer", r1, OTHER);
+        auto r2 = g.play(PASS_MOVE); // White passes right back -- the critical move
+        check_result("White passes back (2nd consecutive pass)", r2, OTHER);
+        note("^ game did NOT end, unlike the baseline above, because a ko");
+        note("  was genuinely active when this pass streak started.");
+
+        auto r3 = g.play({2, 2}); // Black retakes -- exactly what the feature protects
+        check_result("Black retakes the ko after surviving the double pass", r3, OTHER);
+        check("Black's stone is back at (2,2)", g.b[{2, 2}] == 1);
+        show(g, "Black successfully retook the ko despite the double pass");
+    }
+
+    note("(c) If NEITHER side does anything productive after that, the hard");
+    note("cap still applies: a 3rd consecutive pass always ends the game.");
+    {
+        RefGame<6, 6, 0.5f, /*NPass=*/3> g{};
+        setup(g, {2, 2}, "Black: lone stone");
+        setup(g, {1, 2}, "White: wall"); setup(g, {1, 3}, "Black: wall");
+        setup(g, {3, 2}, "White: wall"); setup(g, {3, 3}, "Black: wall");
+        setup(g, {2, 1}, "White: wall"); setup(g, {2, 4}, "Black: wall");
+        setup(g, {2, 3}, "White captures the ko");
+        setup(g, PASS_MOVE, "Black passes");
+        setup(g, PASS_MOVE, "White passes -- survives, as in (b)");
+        auto r = g.play(PASS_MOVE); // Black passes a 3rd time in a row
+        check_result("3rd consecutive pass -- hard cap, always ends", r, LOSS);
+    }
+
+    note("(d) Interaction worth knowing: this shortcut reads hist, so it");
+    note("can only fire when UseHist=true. With UseHist=false at the TOP");
+    note("level, there is nothing to consult, so the game always falls back");
+    note("to requiring the full 3rd pass, regardless of any ko. (This does");
+    note("NOT affect the internal ko-detection helper inside play() itself,");
+    note("which always uses UseHist=false internally but never passes, so it");
+    note("never reaches this code path at all.)");
+    {
+        RefGame<3, 3, 0.5f, /*NPass=*/3, DRAW, /*UseHist=*/false> g{};
+        setup(g, {0, 0}, "Black plays a real stone (no ko involved)");
+        setup(g, PASS_MOVE, "White passes");
+        auto r = g.play(PASS_MOVE);
+        check_result("UseHist=false: 2nd pass can't short-circuit", r, OTHER);
+        auto r2 = g.play(PASS_MOVE);
+        check_result("3rd pass still ends it via the hard cap", r2, WIN);
+    }
+}
+
+// ===========================================================================
+// 6. SUICIDE HANDLING
 // ===========================================================================
 static void test_suicide() {
     section("Suicide handling");
@@ -306,7 +402,7 @@ static void test_suicide() {
 }
 
 // ===========================================================================
-// 6. CAPTURES: basic, snapback, triple, quadruple
+// 7. CAPTURES: basic, snapback, triple, quadruple
 // ===========================================================================
 static void test_captures_basic() {
     section("Captures: single stone and a 2-stone group");
@@ -448,7 +544,7 @@ static void test_capture_quadruple() {
 }
 
 // ===========================================================================
-// 7. NON-SQUARE AND 1-D BOARDS
+// 8. NON-SQUARE AND 1-D BOARDS
 // ===========================================================================
 static void test_non_square_board() {
     section("Non-square board (M != N): boundary handling");
@@ -488,7 +584,7 @@ static void test_1d_board_capture() {
 }
 
 // ===========================================================================
-// 8. SUPERKO HANDLING
+// 9. SUPERKO HANDLING
 // ===========================================================================
 // Constructed as a genuine ko fought out twice in a row: White captures a
 // lone Black stone, Black -- after clearing the ko restriction with two
@@ -541,7 +637,7 @@ static void test_superko() {
 }
 
 // ===========================================================================
-// 9. THE UseHist FLAG
+// 10. THE UseHist FLAG
 // ===========================================================================
 static void test_use_hist_flag() {
     section("UseHist: controls automatic history accumulation only");
@@ -573,13 +669,15 @@ int main() {
     printf("the reasoning is spelled out, so you can verify both the\n");
     printf("reference's behaviour and this test's own expectations.\n");
     printf("\nSections: invalid moves, basic ko, pass handling, scoring,\n");
-    printf("suicide, captures (basic/snapback/triple/quadruple), non-square\n");
-    printf("board, 1-D board, superko (all resolutions), UseHist flag.\n");
+    printf("NPass=3 ko-aware double-pass rule, suicide, captures\n");
+    printf("(basic/snapback/triple/quadruple), non-square board, 1-D board,\n");
+    printf("superko (all resolutions), UseHist flag.\n");
 
     test_invalid_moves();
     test_basic_ko();
     test_pass_handling();
     test_scoring();
+    test_npass3_ko_aware_double_pass();
     test_suicide();
     test_captures_basic();
     test_capture_snapback();

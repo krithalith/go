@@ -2,7 +2,7 @@
 #include "core.hpp"
 
 // TODO: Add superko variants.
-template <int M_ = 2, int N_ = M_, float Komi_ = 0.5f, int NPass = 2, PlayResult SuperKoRes = DRAW, bool UseHist = true>
+template <int M_ = 2, int N_ = M_, float Komi_ = 0.5f, int NPass = 3, PlayResult SuperKoRes = DRAW, bool UseHist = true>
 struct RefGame {
     static constexpr int M = M_;
     static constexpr int N = N_;
@@ -114,6 +114,9 @@ struct RefGame {
         }
 
         if (pass == NPass) return score(); // N-pass game end.
+        if (NPass == 3 && pass == 2) { // 2-pass game end for 3-pass game when no ko reason.
+            if (hist.size() > 0 && hist[hist.size() - 1].koP == NO_KO) return score(); 
+        }
 
         if (UseHist) hist.push_back(orig_histless);
 
