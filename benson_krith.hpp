@@ -1,29 +1,4 @@
 #include "core.hpp"
-#include <cstdint>
-
-template <int M, int N>
-static Board<M, N> fromMask(uint64_t mask) {
-    Board<M, N> g{};
-    int2 p{0, 0};
-    for (p.m = 0; p.m < M; p.m++)
-        for (p.n = 0; p.n < N; p.n++)
-            if (mask & (1ULL << (p.m * N + p.n))) g[p] = 1;
-    return g;
-}
-
-template <int M, int N>
-static void printBoard(const Board<M, N> &g) {
-    for (int m = 0; m < M; m++) {
-        for (int n = 0; n < N; n++) printf("%d ", (int)g[{m, n}]);
-        printf("\n");
-    }
-}
-
-template <int M, int N>
-struct BensonPair {
-    Board<M, N> board;  // input (1 = black, 0 = empty)
-    Board<M, N> region; // Benson-alive stones + enclosed territory
-};
 
 template <int M, int N>
 struct BensonChecker {
@@ -73,13 +48,12 @@ struct BensonChecker {
         return {extent, extent2};
     }
 
-    static int checkSingle(Board<M, N> b, Board<M, N> &area) {
-        area = {};
+    static Board<M, N> checkSingle(Board<M, N> b) {
+        Board<M, N> area = {};
         int anyBenson = 0;
         while (1) { // Need loop in case captures are required to make other stones vulnerable.
             // printf("BIG LOOP\n");
             area                = {};
-            anyBenson           = 0;
             int anythingChanged = 0;
             for (int m = 0; m < M; m++) {
                 for (int n = 0; n < N; n++) {
@@ -116,7 +90,6 @@ struct BensonChecker {
                         if (b[m][n] == 1) { // Black was not capturable -> Add chain and white suicide edges to Benson area.
                             for (auto p : chain) area[p] = 1;
                             for (auto p : whiteSuicideSpots) area[p] = 1;
-                            anyBenson = 1;
                         }
                     }
                 }
@@ -124,40 +97,6 @@ struct BensonChecker {
             if (!anythingChanged) break;
         }
         // printf("\nBenson check done\n");
-        return anyBenson;
+        return area;
     }
 };
-
-// The free-standing function: takes only board dimensions (as template parameters,
-// matching RefGame/Board's own convention). Enumerates all 2^(M*N) binary boards,
-// computes the Benson region for each, prints every board with a nonempty one, and
-// returns the full list of (board, region) pairs.
-template <int M, int N>
-std::vector<BensonPair<M, N>> allBensonRegions(bool printResults = true) {
-    std::vector<BensonPair<M, N>> results;
-    uint64_t total = 1ULL << (M * N);
-
-    for (uint64_t mask = 0; mask < total; mask++) {
-        Board<M, N> b = fromMask<M, N>(mask);
-        Board<M, N> region{};
-        auto res = BensonChecker<M, N>::checkSingle(b, region);
-
-        if (res) {
-            results.push_back({b, region});
-            if (printResults) {
-                printf("board:\n"); printBoard<M, N>(b);
-                printf("-> Benson region:\n"); printBoard<M, N>(region);
-                printf("\n");
-            }
-        }
-    }
-    printf("Boards checked: %llu, boards with a nonempty Benson region: %zu\n",
-           (unsigned long long)total, results.size());
-    return results;
-}
-
-int main() {
-    printf("=== 4x4 boards ===\n");
-    allBensonRegions<4, 4>(true);
-    return 0;
-}
