@@ -1,3 +1,4 @@
+#pragma once
 #include "core.hpp"
 
 template <int M, int N>
