@@ -1,7 +1,5 @@
 #pragma once
 #include "core.hpp"
-#include <cstdint>
-#include <array>
 
 // ============================================================================
 // A faster (but equivalent) implementation of the same strict Benson

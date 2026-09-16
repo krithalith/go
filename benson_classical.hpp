@@ -1,9 +1,5 @@
 #pragma once
 #include "core.hpp"
-#include <cstdio>
-#include <cstdint>
-#include <vector>
-#include <algorithm>
 
 // ============================================================================
 // Classical Benson's algorithm, implemented per the precise definition

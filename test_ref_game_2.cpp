@@ -1,6 +1,4 @@
 #include "ref_game.hpp"
-#include <cstdio>
-#include <string>
 
 // ---------------------------------------------------------------------------
 // Tiny, deliberately transparent test harness.

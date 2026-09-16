@@ -1,9 +1,7 @@
+#include "core.hpp"
 #include "benson_classical.hpp"
 #include "benson_krith.hpp"
 #include "benson_fast.hpp"
-#include <cstdio>
-#include <cstdint>
-#include <chrono>
 
 // ============================================================================
 // Compares two independent implementations of Benson's algorithm:
