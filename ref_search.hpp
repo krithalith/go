@@ -39,11 +39,78 @@ struct RefSearch {
     std::unordered_set<RawState, RawStateHash> knownLoss{};
     std::unordered_set<RawState, RawStateHash> knownDraw{};
 
-    int nodeCnt = 0;
+    static Board<M, N> flipRowsB(const Board<M, N> &b) {
+        Board<M, N> out{};
+        for (int m = 0; m < M; m++)
+            for (int n = 0; n < N; n++) out[m][n] = b[M - 1 - m][n];
+        return out;
+    }
+    static Board<M, N> flipColsB(const Board<M, N> &b) {
+        Board<M, N> out{};
+        for (int m = 0; m < M; m++)
+            for (int n = 0; n < N; n++) out[m][n] = b[m][N - 1 - n];
+        return out;
+    }
+    static Board<N, M> transposeB(const Board<M, N> &b) {
+        Board<N, M> out{};
+        for (int m = 0; m < M; m++)
+            for (int n = 0; n < N; n++) out[n][m] = b[m][n];
+        return out;
+    }
+    static int2 flipRowsKo(int2 p) { return (p == NO_KO) ? NO_KO : int2{M - 1 - p.m, p.n}; }
+    static int2 flipColsKo(int2 p) { return (p == NO_KO) ? NO_KO : int2{p.m, N - 1 - p.n}; }
+    static int2 transposeKo(int2 p) { return (p == NO_KO) ? NO_KO : int2{p.n, p.m}; }
+    static RawState flipRowsS(const RawState &s) {
+        return RawState{flipRowsB(s.board), flipRowsKo(s.koP), s.player, s.pass};
+    }
+    static RawState flipColsS(const RawState &s) {
+        return RawState{flipColsB(s.board), flipColsKo(s.koP), s.player, s.pass};
+    }
+    static RawState transposeS(const RawState &s) {
+        return RawState{transposeB(s.board), transposeKo(s.koP), s.player, s.pass};
+    }
+
+    // TODO: Use more symmetry: player+color and player flip
+    PlayResult symmetricCacheCheck(const RawState &s) const {
+        auto tryState = [&](const RawState &v) -> PlayResult {
+            if (knownWin.contains(v)) return WIN;
+            if (knownLoss.contains(v)) return LOSS;
+            if (knownDraw.contains(v)) return DRAW;
+            return OTHER;
+        };
+
+        if (auto r = tryState(s); !r.isOther()) return r;
+        RawState fr = flipRowsS(s);
+        if (auto r = tryState(fr); !r.isOther()) return r;
+        RawState fc = flipColsS(s);
+        if (auto r = tryState(fc); !r.isOther()) return r;
+        RawState frfc = flipColsS(fr); // flipRows then flipCols == 180-degree rotation
+        if (auto r = tryState(frfc); !r.isOther()) return r;
+
+        if constexpr (M == N) {
+            RawState tp = transposeS(s);
+            if (auto r = tryState(tp); !r.isOther()) return r;
+            RawState tpfr = flipRowsS(tp);
+            if (auto r = tryState(tpfr); !r.isOther()) return r;
+            RawState tpfc = flipColsS(tp);
+            if (auto r = tryState(tpfc); !r.isOther()) return r;
+            RawState tpfrfc = flipColsS(tpfr);
+            if (auto r = tryState(tpfrfc); !r.isOther()) return r;
+        }
+
+        return OTHER;
+    }
+
+    // TODO: Earlier note: It seems like 3-pass with optional 2-pass adjudication without extra state does still allow
+    // free eviction history-less caching as long as only pass=0 is cached. This might mean that eviction is not free or
+    // that caching as a whole does not quite work for pass != 0.
+
+    u64 nodeCnt = 0;
     int maxDepth = 0;
     bool recordWin = 0;
     bool recordLoss = 0;
     bool recordDraw = 0;
+    bool doHistless = 0;
     std::array<int2, M * N + 1> moveOrder{};
     std::function<PlayResult(GameType &)> quickResolver = {};
 
@@ -69,72 +136,81 @@ struct RefSearch {
         });
     }
 
-    PlayResult searchFull(int maxDepth_ = 20, bool recordWin_ = 0, bool recordLoss_ = 0, bool recordDraw_ = 0) {
-        maxDepth = maxDepth_;
-        recordWin = recordWin_;
+    PlayResult searchFull(int maxDepth_ = 20, bool recordWin_ = 0, bool recordLoss_ = 0, bool recordDraw_ = 0,
+                          bool doHistless_ = 0) {
+        maxDepth   = maxDepth_;
+        recordWin  = recordWin_;
         recordLoss = recordLoss_;
-        recordDraw = recordDraw_;
-        auto res = search(GameType{});
-        printf("%d nodes -> %d\n", nodeCnt, res);
+        recordDraw = recordWin_ && recordLoss_; // TODO: hack
+        doHistless = recordWin_ && recordLoss_; // TODO: hack
+        auto res   = search(GameType{});
+        printf("%llu nodes -> %d %d\n", nodeCnt, (int)res.kind, res.depth);
         return res;
     }
 
-    PlayResult search(const GameType game, PlayResult alpha = LOSS, PlayResult beta = WIN, int histlessSearch = 0) {
-        if (++nodeCnt % 1000000 == 0) printf("%d\n", nodeCnt);
-        auto bestRes  = game.player == 1 ? LOSS : WIN;
-        bool anyOther = 0;
+    // TODO: No alpha beta cause poor caching.
+    // TODO: Check efficiency for LOSS and WIN games
+    PlayResult search(const GameType game, int histlessSearch = 0) {
+        if (++nodeCnt % 1000000000 == 0) printf("%llu\n", nodeCnt);
+        auto bestRes  = game.player == 1 ? LOSS_DEEP : WIN_DEEP;
+        std::vector<GameType> newGames{};
 
+        // Lookahead 1 before recursing. Not always better?
         for (auto p : moveOrder) {
-            int len = game.hist.size();
-            // {
-            //     if (len < 3) printf("depth %d move %d %d\n", len, p.m, p.n);
-            // }
             auto newGame = game;
             auto res     = newGame.play(p);
-            if (res == OTHER) { // Play must be valid to invoke hash table, invalid play may lead to nonsense state.
-                if (knownWin.contains({newGame.b, newGame.koP, newGame.player, newGame.pass})) res = WIN;
-                if (knownLoss.contains({newGame.b, newGame.koP, newGame.player, newGame.pass})) res = LOSS;
-                if (knownDraw.contains({newGame.b, newGame.koP, newGame.player, newGame.pass})) res = DRAW;
+
+            // Play must be valid to invoke cache table, invalid play may lead to nonsense state.
+            if (res.isOther() || res.depth > 0) { 
+                if (auto r = symmetricCacheCheck({newGame.b, newGame.koP, newGame.player, newGame.pass}); !r.isOther())
+                    res = r;
             }
-            if (res == OTHER && quickResolver) {
-                res = quickResolver(newGame);
+            if (res.isOther() && quickResolver) { res = quickResolver(newGame); }
+            if (res.isOther() && game.hist.size() + 1 < maxDepth) {
+                newGames.push_back(newGame); // Add to stack of unresolved games.
+                continue; // MUST continue here, don't spoil bestRes with OTHER. // TODO: Can't this happen later??
+                // res = search(newGame, histlessSearch);
             }
-            if (res == OTHER && len + 1 < maxDepth) {
-                res = search(newGame, LOSS, WIN, histlessSearch); // TODO: hack: no alpha beta
-            }
-            if (res != OTHER) {
-                if (game.player == 1) {
-                    if (res > bestRes) bestRes = res;
-                    if (bestRes >= beta) break;
-                    if (res > alpha) alpha = res;
-                } else {
-                    if (res < bestRes) bestRes = res;
-                    if (bestRes <= alpha) break;
-                    if (res < beta) beta = res;
-                }
-                if (alpha >= beta) break;
+            if (game.player == 1) {
+                bestRes = PlayResult::max(bestRes, res);
+                if (bestRes == WIN) break; // Only depth 0 WIN breaks!
             } else {
-                anyOther = 1;
+                bestRes = PlayResult::min(bestRes, res);
+                if (bestRes == LOSS) break; // Only depth 0 LOSS breaks!
             }
         }
 
-        if (anyOther) {
-            if (game.player == 1 && bestRes < beta) return OTHER; // Unable to resolve node.
-            if (game.player == 2 && bestRes > alpha) return OTHER; // Unable to resolve node.
+        // Resolve unresolved games if necessary.
+        if ((game.player == 1 && bestRes != WIN) || (game.player == 2 && bestRes != LOSS)) {
+            for (auto newGame : newGames) {
+                auto res = search(newGame, histlessSearch);
+                if (game.player == 1) {
+                    bestRes = PlayResult::max(bestRes, res);
+                    if (bestRes == WIN) break; // Only depth 0 WIN breaks!
+                } else {
+                    bestRes = PlayResult::min(bestRes, res);
+                    if (bestRes == LOSS) break; // Only depth 0 LOSS breaks!
+                }
+            }
         }
+
+        bestRes.unDeepen(); // Undeepen the best result from children by one to find the best result for *us*.
 
         // Result must be stored *now*, since game is a known valid state.
         if (bestRes == WIN && recordWin) knownWin.insert({game.b, game.koP, game.player, game.pass});
         if (bestRes == LOSS && recordLoss) knownLoss.insert({game.b, game.koP, game.player, game.pass});
 
-        // If the best result is an unknown draw, we need to know if this is due to current history. Perform another search of
-        // this exact node but with a hist-cleared game. I think this needs to be tagged histlessSearch to avoid insane recursion.
-        // if (alpha == DRAW && beta == DRAW && recordDraw && !histlessSearch && !knownDraw.contains({game.b, game.koP, game.player, game.pass})) {
-        //     auto histlessGame = game;
-        //     histlessGame.hist.clear();
-        //     auto histlessRes = search(histlessGame, LOSS, WIN, 1);
-        //     if (histlessRes == DRAW) knownDraw.insert({game.b, game.koP, game.player, game.pass});
-        // }
+        // If the best result is a depth 0 draw, we can cache it!
+        if (bestRes == DRAW && recordDraw) knownDraw.insert({game.b, game.koP, game.player, game.pass});
+
+        // Perform another search of this exact node but with a hist-cleared game. I think this needs to be tagged
+        // histlessSearch to avoid insane recursion. TODO: Check if something like this could work for superko != DRAW.
+        if (bestRes.isDraw() && bestRes.depth > 0 && recordDraw && doHistless && !histlessSearch &&
+            symmetricCacheCheck({game.b, game.koP, game.player, game.pass}) == OTHER) {
+            auto histlessGame = game;
+            histlessGame.hist.clear();
+            search(histlessGame, 1); // Histless result, if found, will be cached.
+        }
 
         return bestRes;
     }

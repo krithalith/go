@@ -4,8 +4,8 @@
 // TODO: Add superko variants.
 template <int M_ = 2, int N_ = M_, float Komi_ = 0.5f, int NPass = 3, PlayResult SuperKoRes = DRAW, bool UseHist = true>
 struct RefGame {
-    static constexpr int M = M_;
-    static constexpr int N = N_;
+    static constexpr int M      = M_;
+    static constexpr int N      = N_;
     static constexpr float Komi = Komi_;
     Board<M, N> b{};
     int player = 1;
@@ -56,6 +56,9 @@ struct RefGame {
         return 0;
     }
 
+    // Scoring never depends on history -- it's a pure function of the
+    // current board -- so it always returns depth 0 (the WIN/DRAW/LOSS
+    // globals it returns already carry depth 0 by construction).
     PlayResult score() {
         float value = 0;
         int2 p      = {0, 0};
@@ -107,15 +110,30 @@ struct RefGame {
             }
         }
 
-        for (auto &h : hist) { // Detect superko and adjudicate.
+        // Detect superko and adjudicate. Walk hist from the most recently
+        // pushed entry backwards (rbegin -> rend), not front-to-back: the
+        // most recent entry is the shallowest possible match, so it must
+        // get the shallowest depth. Depth is 1-based and counts array
+        // positions back from the end, NOT plies -- an immediate
+        // repetition against hist.back() (the last recorded state) is
+        // depth 1, never depth 0. Depth 0 is reserved for a result that
+        // holds unconditionally, with no history dependence at all (e.g.
+        // score()'s result, or the curLoss returned above for an
+        // ordinary illegal move); a history-matched result always
+        // depends on exactly how far back that match was found, so it
+        // can never legitimately claim depth 0.
+        for (auto it = hist.rbegin(); it != hist.rend(); ++it) {
+            auto &h = *it;
             if (b == h.b && player == h.player && pass == h.pass && koP == h.koP) {
-                return SuperKoRes == OTHER ? curLoss : SuperKoRes;
+                int depth       = static_cast<int>(it - hist.rbegin()) + 1;
+                auto resultKind = SuperKoRes.isOther() ? curLoss.kind : SuperKoRes.kind;
+                return PlayResult(resultKind, depth);
             }
         }
 
         if (pass == NPass) return score(); // N-pass game end.
-        if (NPass == 3 && pass == 2) { // 2-pass game end for 3-pass game when no ko reason.
-            if (hist.size() > 0 && hist[hist.size() - 1].koP == NO_KO) return score(); 
+        if (NPass == 3 && pass == 2) {     // 2-pass game end for 3-pass game when no ko reason.
+            if (hist.size() > 0 && hist[hist.size() - 1].koP == NO_KO) return score();
         }
 
         if (UseHist) hist.push_back(orig_histless);
