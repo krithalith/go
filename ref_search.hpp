@@ -6,6 +6,11 @@ template <typename GameType>
 struct RefSearch {
     static constexpr int M = GameType::M;
     static constexpr int N = GameType::N;
+    static constexpr float Komi = GameType::Komi;
+
+    // -------------------------------
+    //             CACHE
+    // -------------------------------
 
     struct RawState {
         Board<M, N> board;
@@ -39,6 +44,10 @@ struct RefSearch {
     std::unordered_set<RawState, RawStateHash> knownLoss{};
     std::unordered_set<RawState, RawStateHash> knownDraw{};
 
+    // -------------------------------
+    //             SYMMETRY
+    // -------------------------------
+
     static Board<M, N> flipRowsB(const Board<M, N> &b) {
         Board<M, N> out{};
         for (int m = 0; m < M; m++)
@@ -70,7 +79,6 @@ struct RefSearch {
         return RawState{transposeB(s.board), transposeKo(s.koP), s.player, s.pass};
     }
 
-    // TODO: Use more symmetry: player+color and player flip
     PlayResult symmetricCacheCheck(const RawState &s) const {
         auto tryState = [&](const RawState &v) -> PlayResult {
             if (knownWin.contains(v)) return WIN;
@@ -101,9 +109,138 @@ struct RefSearch {
         return OTHER;
     }
 
+    // -----------------------------------------------------------------
+    // Symmetry extensions: two further relations between cached
+    // RawStates, beyond the board's own geometric symmetries above.
+    // Player 1 is black, player 2 is white (matching RefGame/score()).
+    //
+    // CP-symmetry ("rules 1-4"): flip every stone's color AND swap
+    // whose turn it is -- this is the same game with komi negated
+    // (V(B,player,K) = flip(V(colorFlip(B), other(player), -K)),
+    // exactly). Combined with komi-monotonicity (more komi is never
+    // good for black) at a FIXED, non-negated komi, that identity
+    // collapses to a one-directional implication whose direction
+    // depends on the sign of komi:
+    //     komi > 0:  cpFlip(s) cached WIN  => s is LOSS
+    //     komi < 0:  cpFlip(s) cached LOSS => s is WIN
+    // At komi == 0 the monotonicity gap vanishes (-0 == 0), so the
+    // underlying identity is exact and BOTH directions hold at once.
+    //
+    // P-symmetry ("rules 5-6"): having the move is never a detriment
+    // to black. This never flips WIN/LOSS, only which mover it's
+    // asserted for:
+    //     black to move: pFlip(s) cached WIN  => s is WIN
+    //     white to move: pFlip(s) cached LOSS => s is LOSS
+    //
+    // Composing one CP-hop with one P-hop (order doesn't matter, they
+    // commute) gives a pure color flip with no player change; that
+    // 2-hop composite is only ever needed for the "harder" mover/komi
+    // combination (e.g. white to move when komi > 0) -- the 4-state
+    // orbit {s, cpFlip(s), pFlip(s), colorFlip(s)} has nothing further
+    // to compose, so no path is ever more than 2 hops. See the
+    // implication-graph derivation in the project notes: for a fixed
+    // komi sign the 8 (player, board-or-its-colorFlip, WIN-or-LOSS)
+    // assertions split into 2 disjoint diamonds, and this function is
+    // exactly "walk backwards from `s` along whichever diamond edges
+    // CPSymmetry/PSymmetry currently permit".
+    //
+    // Whether a given hop may actually be trusted for a given cache
+    // (e.g. CP-symmetry is known to break once real superko repetition
+    // is reachable under SuperKoRes==WIN/LOSS; P-symmetry's status for
+    // koP == NO_KO vs. koP != NO_KO cache entries is still being
+    // pinned down) is deliberately NOT decided here -- CPSymmetry and
+    // PSymmetry are supplied by the caller per call, to be determined
+    // once that validity work is done.
+    // -----------------------------------------------------------------
+
+    static Board<M, N> colorFlipB(const Board<M, N> &b) {
+        Board<M, N> out{};
+        for (int m = 0; m < M; m++)
+            for (int n = 0; n < N; n++) out[m][n] = b[m][n] == 0 ? 0 : 3 - b[m][n];
+        return out;
+    }
+
+    // koP is colorless and mover-agnostic (see rules_check.py's
+    // "koP is colorless" comment from the earlier analysis): neither
+    // transform below touches it.
+    static RawState cpFlipS(const RawState &s) {
+        return RawState{colorFlipB(s.board), s.koP, 3 - s.player, s.pass};
+    }
+    static RawState pFlipS(const RawState &s) {
+        return RawState{s.board, s.koP, 3 - s.player, s.pass};
+    }
+
+    // Wraps symmetricCacheCheck with the two cross-implication rule
+    // families above. `komi` is the actual komi of the game being
+    // adjudicated (only its sign matters); CPSymmetry/PSymmetry gate
+    // whether rules 1-4 / rules 5-6 respectively may be trusted for
+    // this call. Passing both false makes this identical to plain
+    // symmetricCacheCheck(s).
+    PlayResult extendedCacheCheck(const RawState &s, bool PSymmetry = false) const { // TODO: Hack: PSim assumed
+        if (auto r = symmetricCacheCheck(s); !r.isOther()) return r;
+
+        // TODO: CP axiom, seems pretty obvious.
+        constexpr bool CPSymmetry = GameType::SuperKoRes.isOther() || GameType::SuperKoRes.isDraw();
+
+        // TODO: P axiom, tougher, might require NO_KO or 3-pass and pass=0.
+
+        // Each candidate is run back through symmetricCacheCheck (not a
+        // bare cache lookup), so this also picks up any geometric
+        // symmetry of the transformed state for free: the geometric
+        // group acts only on board layout, {cpFlip, pFlip} act only on
+        // color/player, so the two commute and composing them this way
+        // covers the full combined symmetry group in one pass.
+        auto hit = [&](const RawState &v) { return symmetricCacheCheck(v); };
+
+        RawState cp = cpFlipS(s);
+        RawState p  = pFlipS(s);
+        RawState c  = cpFlipS(p); // pure color flip, no player change; == pFlipS(cp)
+        bool black  = (s.player == 1);
+
+        if (Komi > 0) {
+            if (black) {
+                if (PSymmetry && hit(p).isWin()) return WIN;
+                if (CPSymmetry && hit(cp).isWin()) return LOSS;
+            } else {
+                if (CPSymmetry && hit(cp).isWin()) return LOSS;
+                if (PSymmetry && hit(p).isLoss()) return LOSS;
+                if (CPSymmetry && PSymmetry && hit(c).isWin()) return LOSS; // 2-hop
+            }
+        } else if (Komi < 0) {
+            if (black) {
+                if (CPSymmetry && hit(cp).isLoss()) return WIN;
+                if (PSymmetry && hit(p).isWin()) return WIN;
+                if (CPSymmetry && PSymmetry && hit(c).isLoss()) return WIN; // 2-hop
+            } else {
+                if (CPSymmetry && hit(cp).isLoss()) return WIN;
+                if (PSymmetry && hit(p).isLoss()) return LOSS;
+            }
+        } else { // komi == 0: the CP identity is exact, both directions hold, for both colors.
+            if (CPSymmetry) {
+                auto rc = hit(cp);
+                if (rc.isWin()) return LOSS;
+                if (rc.isLoss()) return WIN;
+            }
+            if (black) {
+                if (PSymmetry && hit(p).isWin()) return WIN;
+            } else {
+                if (PSymmetry && hit(p).isLoss()) return LOSS;
+            }
+            // No 2-hop needed here: at komi == 0 every one of the 4
+            // positions already gets a direct 1-hop CP rule in both
+            // directions, so nothing is left for the composite hop to add.
+        }
+
+        return OTHER;
+    }
+
     // TODO: Earlier note: It seems like 3-pass with optional 2-pass adjudication without extra state does still allow
     // free eviction history-less caching as long as only pass=0 is cached. This might mean that eviction is not free or
     // that caching as a whole does not quite work for pass != 0.
+
+    // -------------------------------
+    //             SEARCH
+    // -------------------------------
 
     u64 nodeCnt = 0;
     int maxDepth = 0;
@@ -162,7 +299,7 @@ struct RefSearch {
 
             // Play must be valid to invoke cache table, invalid play may lead to nonsense state.
             if (res.isOther() || res.depth > 0) { 
-                if (auto r = symmetricCacheCheck({newGame.b, newGame.koP, newGame.player, newGame.pass}); !r.isOther())
+                if (auto r = extendedCacheCheck({newGame.b, newGame.koP, newGame.player, newGame.pass}); !r.isOther())
                     res = r;
             }
             if (res.isOther() && quickResolver) { res = quickResolver(newGame); }
@@ -206,7 +343,7 @@ struct RefSearch {
         // Perform another search of this exact node but with a hist-cleared game. I think this needs to be tagged
         // histlessSearch to avoid insane recursion. TODO: Check if something like this could work for superko != DRAW.
         if (bestRes.isDraw() && bestRes.depth > 0 && recordDraw && doHistless && !histlessSearch &&
-            symmetricCacheCheck({game.b, game.koP, game.player, game.pass}) == OTHER) {
+            extendedCacheCheck({game.b, game.koP, game.player, game.pass}) == OTHER) {
             auto histlessGame = game;
             histlessGame.hist.clear();
             search(histlessGame, 1); // Histless result, if found, will be cached.

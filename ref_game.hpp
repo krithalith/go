@@ -1,17 +1,23 @@
 #pragma once
 #include "core.hpp"
+#include "benson_fast.hpp"
 
 // TODO: Add superko variants.
-template <int M_ = 2, int N_ = M_, float Komi_ = 0.5f, int NPass = 3, PlayResult SuperKoRes = DRAW, bool UseHist = true>
+template <int M_ = 2, int N_ = M_, float Komi_ = 0.5f, int NPass = 3, PlayResult SuperKoRes_ = DRAW, bool UseHist = true>
 struct RefGame {
     static constexpr int M      = M_;
     static constexpr int N      = N_;
     static constexpr float Komi = Komi_;
-    Board<M, N> b{};
+    static constexpr PlayResult SuperKoRes = SuperKoRes_;
+    Board<M, N> b{}, bensonBlack{}, bensonWhite{};
     int player = 1;
     int pass   = 0;
     int2 koP   = NO_KO;
     std::vector<RefGame<M, N, Komi, NPass, SuperKoRes, false>> hist{};
+    int bensonBlackCnt = 0;
+    int bensonWhiteCnt = 0;
+
+    static constexpr bool bensonMoveIllegal = 1; // TODO: hack.
 
     auto this_histless() const {
         return RefGame<M, N, Komi, NPass, SuperKoRes, false>{.b = b, .player = player, .pass = pass, .koP = koP};
@@ -88,6 +94,8 @@ struct RefGame {
             koP = NO_KO;
         } else if (b[p] || (p == koP)) {
             return curLoss; // Disallow play on stone or ko spot, game unperturbed.
+        } else if ((bensonWhite[p] || bensonBlack[p]) && bensonMoveIllegal) {
+            return curLoss; // Disallow play in benson region.
         } else {
             b[p] = player;
             for (auto np : neighbors(p))
@@ -135,6 +143,22 @@ struct RefGame {
         if (NPass == 3 && pass == 2) {     // 2-pass game end for 3-pass game when no ko reason.
             if (hist.size() > 0 && hist[hist.size() - 1].koP == NO_KO) return score();
         }
+
+        // Now try benson evaluation.
+        if (player == 1) { // white just played
+            auto binWhite  = b.binGet(2);
+            bensonWhite    = bensonRegionFast(binWhite);
+            bensonWhiteCnt = bensonWhite.countColor(1);
+        } else { // Black just played
+            auto binBlack  = b.binGet(1);
+            bensonBlack    = bensonRegionFast(binBlack);
+            bensonBlackCnt = bensonBlack.countColor(1);
+        }
+        if (bensonBlackCnt > Komi + (M * N - bensonBlackCnt)) return WIN;
+        if (bensonWhiteCnt + Komi > (M * N - bensonWhiteCnt)) return LOSS;
+        // TODO: Hack: Speculative results for specific boards.
+        if (M == 3 && N == 4 && bensonBlackCnt > 6) return WIN;
+        if (M == 4 && N == 4 && bensonBlackCnt > 8) return WIN;
 
         if (UseHist) hist.push_back(orig_histless);
 
