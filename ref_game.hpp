@@ -2,7 +2,7 @@
 #include "core.hpp"
 #include "benson_fast.hpp"
 
-static constexpr bool USE_BENSON = true;
+constexpr bool USE_BENSON = true;
 
 // TODO: Add superko variants.
 template <int M_ = 2, int N_ = M_, float Komi_ = 0.5f, int NPass = 3, PlayResult SuperKoRes_ = DRAW, bool UseHist = true>
@@ -167,8 +167,8 @@ struct RefGame {
             if (bensonBlackCnt > Komi + (M * N - bensonBlackCnt)) return WIN;
             if (bensonWhiteCnt + Komi > (M * N - bensonWhiteCnt)) return LOSS;
             // TODO: Hack: Speculative results for specific boards.
-            if (M == 3 && N == 4 && bensonBlackCnt > 6) return WIN;
-            if (M == 4 && N == 4 && bensonBlackCnt > 8) return WIN;
+            // if (M == 3 && N == 4 && bensonBlackCnt > 6) return WIN;
+            // if (M == 4 && N == 4 && bensonBlackCnt > 8) return WIN;
         }
 
         if (UseHist) hist.push_back(orig_histless);

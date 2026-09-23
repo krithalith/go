@@ -1,6 +1,5 @@
 #pragma once
 #include "core.hpp"
-#include <unordered_set>
 
 template <typename GameType>
 struct RefSearch {

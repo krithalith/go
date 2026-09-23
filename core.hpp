@@ -1,12 +1,18 @@
 #pragma once
 #include "stdio.h"
+#include <limits.h>
 #include <array>
 #include <vector>
 #include <functional>
 #include <algorithm>
-#include <cstdint>
 #include <chrono>
-#include <limits.h>
+#include <map>
+#include <set>
+#include <tuple>
+#include <unordered_map>
+#include <unordered_set>
+#include <cstdint>
+#include <cstdlib>
 
 using u8 = unsigned char;
 using u64 = unsigned long long int;
