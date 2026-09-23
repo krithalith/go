@@ -331,21 +331,32 @@ static void test_npass3_ko_aware_double_pass() {
         check_result("3rd consecutive pass -- hard cap, always ends", r, LOSS);
     }
 
-    note("(d) Interaction worth knowing: this shortcut reads hist, so it");
-    note("can only fire when UseHist=true. With UseHist=false at the TOP");
-    note("level, there is nothing to consult, so the game always falls back");
-    note("to requiring the full 3rd pass, regardless of any ko. (This does");
-    note("NOT affect the internal ko-detection helper inside play() itself,");
-    note("which always uses UseHist=false internally but never passes, so it");
-    note("never reaches this code path at all.)");
+    note("(d) The shortcut no longer reads hist: the pass==1 state carries a");
+    note("koPassed bit (was the streak-starting pass made under a ko ban?).");
+    note("So UseHist=false plays exactly the same game as UseHist=true --");
+    note("both the ordinary double-pass end and the ko-buffer survival.");
     {
         RefGame<3, 3, 0.5f, /*NPass=*/3, DRAW, /*UseHist=*/false> g{};
         setup(g, {0, 0}, "Black plays a real stone (no ko involved)");
         setup(g, PASS_MOVE, "White passes");
+        check("koPassed false after a pass with no ko", !g.koPassed);
         auto r = g.play(PASS_MOVE);
-        check_result("UseHist=false: 2nd pass can't short-circuit", r, OTHER);
-        auto r2 = g.play(PASS_MOVE);
-        check_result("3rd pass still ends it via the hard cap", r2, WIN);
+        check_result("UseHist=false: 2nd pass ends the game too", r, WIN);
+    }
+    {
+        RefGame<6, 6, 0.5f, /*NPass=*/3, DRAW, /*UseHist=*/false> g{};
+        setup(g, {2, 2}, "Black: lone stone");
+        setup(g, {1, 2}, "White: wall"); setup(g, {1, 3}, "Black: wall");
+        setup(g, {3, 2}, "White: wall"); setup(g, {3, 3}, "Black: wall");
+        setup(g, {2, 1}, "White: wall"); setup(g, {2, 4}, "Black: wall");
+        setup(g, {2, 3}, "White captures the ko");
+        setup(g, PASS_MOVE, "Black passes under the ko ban");
+        check("koPassed set after passing under a ko ban", g.koPassed);
+        auto r = g.play(PASS_MOVE);
+        check_result("UseHist=false: ko-buffer double pass survives", r, OTHER);
+        check("koPassed cleared once pass != 1", !g.koPassed);
+        auto r2 = g.play({2, 2});
+        check_result("Black retakes the ko", r2, OTHER);
     }
 }
 

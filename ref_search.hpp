@@ -12,6 +12,7 @@ struct RefSearch {
     //             CACHE
     // -------------------------------
 
+    // TODO: Hack: this ref search does not check the koPassed bit. Maybe ok maybe not.
     struct RawState {
         Board<M, N> board;
         int2 koP;

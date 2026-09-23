@@ -175,7 +175,7 @@ int main() {
     {using GT = RefGame<2, 3, 6.5f, 3, DRAW>; RefSearch<GT>(qr<GT>).searchFull(55, 1, 1);}
 
     printf("4x4 superko draw 3-pass gamut:    \n");
-    // {using GT = RefGame<4, 4, 0.5f, 3, DRAW>; RefSearch<GT>(qr<GT>).searchFull(16, 1, 1);}
+    {using GT = RefGame<4, 4, 0.5f, 3, DRAW>; RefSearch<GT>(qr<GT>).searchFull(16, 1, 1);}
     // {using GT = RefGame<4, 4, 1.5f, 3, DRAW>; RefSearch<GT>(qr<GT>).searchFull(28, 1, 1);}
     // {using GT = RefGame<4, 4, 2.5f, 3, DRAW>; RefSearch<GT>(qr<GT>).searchFull(16, 1, 1);}
     // {using GT = RefGame<4, 4, 3.5f, 3, DRAW>; RefSearch<GT>(qr<GT>).searchFull(16, 1, 1);}
@@ -186,7 +186,7 @@ int main() {
     // {using GT = RefGame<4, 4, 8.5f, 3, DRAW>; RefSearch<GT>(qr<GT>).searchFull(16, 1, 1);}
     // {using GT = RefGame<4, 4, 9.5f, 3, DRAW>; RefSearch<GT>(qr<GT>).searchFull(16, 1, 1);}
     // {using GT = RefGame<4, 4, 10.5f, 3, DRAW>; RefSearch<GT>(qr<GT>).searchFull(16, 1, 1);}
-    // {using GT = RefGame<4, 4, 11.5f, 3, DRAW>; RefSearch<GT>(qr<GT>).searchFull(16, 1, 1);}
+    // {using GT = RefGame<4, 4, 11.5f, 3, DRAW>; RefSearch<GT>(qr<GT>).searchFull(16, 1, 1);} // 29 4053841685 nodes -> 0 0
 
     printf("3x4 superko draw 3-pass gamut:    \n");
     {using GT = RefGame<3, 4, -6.5f, 3, DRAW>; RefSearch<GT>(qr<GT>).searchFull(17, 1, 1);} // 17 1477377 nodes -> 1
@@ -207,7 +207,7 @@ int main() {
     {using GT = RefGame<3, 4, 8.5f, 3, DRAW>; RefSearch<GT>(qr<GT>).searchFull(32, 1, 1);}
     {using GT = RefGame<3, 4, 9.5f, 3, DRAW>; RefSearch<GT>(qr<GT>).searchFull(32, 1, 1);}
     {using GT = RefGame<3, 4, 10.5f, 3, DRAW>; RefSearch<GT>(qr<GT>).searchFull(32, 1, 1);}
-    {using GT = RefGame<3, 4, 11.5f, 3, DRAW>; RefSearch<GT>(qr<GT>).searchFull(32, 1, 1);}
+    {using GT = RefGame<3, 4, 11.5f, 3, DRAW>; RefSearch<GT>(qr<GT>).searchFull(32, 1, 1);} 
 
     printf("3x4 superko LOSS 3-pass gamut:    \n");
     // {using GT = RefGame<3, 4, -6.5f, 3, LOSS>; RefSearch<GT>(qr<GT>).searchFull(24, 1, 0);}

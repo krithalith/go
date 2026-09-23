@@ -2,6 +2,8 @@
 #include "core.hpp"
 #include "benson_fast.hpp"
 
+static constexpr bool USE_BENSON = true;
+
 // TODO: Add superko variants.
 template <int M_ = 2, int N_ = M_, float Komi_ = 0.5f, int NPass = 3, PlayResult SuperKoRes_ = DRAW, bool UseHist = true>
 struct RefGame {
@@ -13,14 +15,19 @@ struct RefGame {
     int player = 1;
     int pass   = 0;
     int2 koP   = NO_KO;
+    // NPass==3 only: true iff this is a pass==1 state whose pass was made while a ko ban was
+    // active. Decides whether a 2nd consecutive pass ends the game (bit false) or not (bit true).
+    // Replaces the old hist.back().koP lookup, so the rule no longer depends on history and a
+    // histless game (or a hist-cleared re-search) plays the exact same game. Always false when
+    // pass != 1.
+    int koPassed = 0;
     std::vector<RefGame<M, N, Komi, NPass, SuperKoRes, false>> hist{};
     int bensonBlackCnt = 0;
     int bensonWhiteCnt = 0;
 
-    static constexpr bool bensonMoveIllegal = 1; // TODO: hack.
-
     auto this_histless() const {
-        return RefGame<M, N, Komi, NPass, SuperKoRes, false>{.b = b, .player = player, .pass = pass, .koP = koP};
+        return RefGame<M, N, Komi, NPass, SuperKoRes, false>{
+            .b = b, .player = player, .pass = pass, .koP = koP, .koPassed = koPassed};
     }
 
     static inline std::vector<int2> neighbors(int2 p) {
@@ -89,12 +96,13 @@ struct RefGame {
         auto curLoss       = player == 1 ? LOSS : WIN;
 
         if (p.m < 0 || p.m >= M || p.n < 0 || p.n >= N) { // Any out-of-board play is pass.
+            koPassed = (pass == 0 && koP != NO_KO); // Only a streak-starting pass can set it.
             player = 3 - player;
             pass += 1;
             koP = NO_KO;
         } else if (b[p] || (p == koP)) {
             return curLoss; // Disallow play on stone or ko spot, game unperturbed.
-        } else if ((bensonWhite[p] || bensonBlack[p]) && bensonMoveIllegal) {
+        } else if ((bensonWhite[p] || bensonBlack[p]) && USE_BENSON) {
             return curLoss; // Disallow play in benson region.
         } else {
             b[p] = player;
@@ -102,9 +110,10 @@ struct RefGame {
                 if (b[np] == 3 - player) reaches(np, 0); // Capture opponent chains.
             if (!reaches(p, 0)) return curLoss;          // Ban suicide, game may be perturbed!
 
-            player = 3 - player;
-            pass   = 0;
-            koP    = NO_KO;
+            player   = 3 - player;
+            pass     = 0;
+            koP      = NO_KO;
+            koPassed = 0;
 
             if (checkKo) { // Recognize ko (naive): empty space when played WOULD give board repetition.
                 for (auto np : neighbors(p)) {
@@ -132,7 +141,7 @@ struct RefGame {
         // can never legitimately claim depth 0.
         for (auto it = hist.rbegin(); it != hist.rend(); ++it) {
             auto &h = *it;
-            if (b == h.b && player == h.player && pass == h.pass && koP == h.koP) {
+            if (b == h.b && player == h.player && pass == h.pass && koP == h.koP && koPassed == h.koPassed) {
                 int depth       = static_cast<int>(it - hist.rbegin()) + 1;
                 auto resultKind = SuperKoRes.isOther() ? curLoss.kind : SuperKoRes.kind;
                 return PlayResult(resultKind, depth);
@@ -140,25 +149,27 @@ struct RefGame {
         }
 
         if (pass == NPass) return score(); // N-pass game end.
-        if (NPass == 3 && pass == 2) {     // 2-pass game end for 3-pass game when no ko reason.
-            if (hist.size() > 0 && hist[hist.size() - 1].koP == NO_KO) return score();
-        }
+        // 2-pass game end for 3-pass game when no ko reason: the pass==1 state we just passed
+        // from records whether its own pass was made under a ko ban.
+        if (NPass == 3 && pass == 2 && !orig_histless.koPassed) return score();
 
         // Now try benson evaluation.
-        if (player == 1) { // white just played
-            auto binWhite  = b.binGet(2);
-            bensonWhite    = bensonRegionFast(binWhite);
-            bensonWhiteCnt = bensonWhite.countColor(1);
-        } else { // Black just played
-            auto binBlack  = b.binGet(1);
-            bensonBlack    = bensonRegionFast(binBlack);
-            bensonBlackCnt = bensonBlack.countColor(1);
+        if (USE_BENSON) {
+            if (player == 1) { // white just played
+                auto binWhite  = b.binGet(2);
+                bensonWhite    = bensonRegionFast(binWhite);
+                bensonWhiteCnt = bensonWhite.countColor(1);
+            } else { // Black just played
+                auto binBlack  = b.binGet(1);
+                bensonBlack    = bensonRegionFast(binBlack);
+                bensonBlackCnt = bensonBlack.countColor(1);
+            }
+            if (bensonBlackCnt > Komi + (M * N - bensonBlackCnt)) return WIN;
+            if (bensonWhiteCnt + Komi > (M * N - bensonWhiteCnt)) return LOSS;
+            // TODO: Hack: Speculative results for specific boards.
+            if (M == 3 && N == 4 && bensonBlackCnt > 6) return WIN;
+            if (M == 4 && N == 4 && bensonBlackCnt > 8) return WIN;
         }
-        if (bensonBlackCnt > Komi + (M * N - bensonBlackCnt)) return WIN;
-        if (bensonWhiteCnt + Komi > (M * N - bensonWhiteCnt)) return LOSS;
-        // TODO: Hack: Speculative results for specific boards.
-        if (M == 3 && N == 4 && bensonBlackCnt > 6) return WIN;
-        if (M == 4 && N == 4 && bensonBlackCnt > 8) return WIN;
 
         if (UseHist) hist.push_back(orig_histless);
 
@@ -170,7 +181,8 @@ struct RefGame {
             for (int n = 0; n < N; n++) printf("%d ", b[m][n]);
             printf("\n");
         }
-        printf("player %d pass %d ko %d pos %d %d\n", player, pass, koP != NO_KO, koP.m, koP.n);
+        printf("player %d pass %d ko %d pos %d %d koPassed %d\n", player, pass, koP != NO_KO, koP.m, koP.n,
+               koPassed);
     }
 
     void print() const {
