@@ -51,7 +51,6 @@ struct BensonChecker {
 
     static Board<M, N> checkSingle(Board<M, N> b) {
         Board<M, N> area = {};
-        int anyBenson = 0;
         while (1) { // Need loop in case captures are required to make other stones vulnerable.
             // printf("BIG LOOP\n");
             area                = {};

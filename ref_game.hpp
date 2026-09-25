@@ -2,8 +2,6 @@
 #include "core.hpp"
 #include "benson_fast.hpp"
 
-constexpr bool USE_BENSON = true;
-
 // TODO: Add superko variants.
 template <int M_ = 2, int N_ = M_, float Komi_ = 0.5f, int NPass = 3, PlayResult SuperKoRes_ = DRAW, bool UseHist = true>
 struct RefGame {
@@ -28,6 +26,27 @@ struct RefGame {
     auto this_histless() const {
         return RefGame<M, N, Komi, NPass, SuperKoRes, false>{
             .b = b, .player = player, .pass = pass, .koP = koP, .koPassed = koPassed};
+    }
+
+    RawState<M, N> raw() const { return RawState<M, N>{b, koP, player, pass, koPassed}; }
+
+    // Game in state s with an empty history. Benson regions depend only on the board (each colour's
+    // is computed from that colour's stones alone and is stable under the opponent's moves), so
+    // recomputing both reproduces what forward play would carry at this point.
+    static RefGame fromRaw(const RawState<M, N> &s) {
+        RefGame g{};
+        g.b        = s.board;
+        g.player   = s.player;
+        g.pass     = s.pass;
+        g.koP      = s.koP;
+        g.koPassed = s.koPassed;
+        if constexpr (USE_BENSON) {
+            g.bensonBlack    = bensonRegionFast(g.b.binGet(1));
+            g.bensonWhite    = bensonRegionFast(g.b.binGet(2));
+            g.bensonBlackCnt = g.bensonBlack.countColor(1);
+            g.bensonWhiteCnt = g.bensonWhite.countColor(1);
+        }
+        return g;
     }
 
     static inline std::vector<int2> neighbors(int2 p) {
@@ -102,7 +121,7 @@ struct RefGame {
             koP = NO_KO;
         } else if (b[p] || (p == koP)) {
             return curLoss; // Disallow play on stone or ko spot, game unperturbed.
-        } else if ((bensonWhite[p] || bensonBlack[p]) && USE_BENSON) {
+        } else if (USE_BENSON && (bensonWhite[p] || bensonBlack[p])) {
             return curLoss; // Disallow play in benson region.
         } else {
             b[p] = player;
@@ -154,7 +173,7 @@ struct RefGame {
         if (NPass == 3 && pass == 2 && !orig_histless.koPassed) return score();
 
         // Now try benson evaluation.
-        if (USE_BENSON) {
+        if constexpr (USE_BENSON) {
             if (player == 1) { // white just played
                 auto binWhite  = b.binGet(2);
                 bensonWhite    = bensonRegionFast(binWhite);

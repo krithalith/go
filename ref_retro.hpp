@@ -2,9 +2,6 @@
 #include "core.hpp"
 #include "ref_game.hpp"
 
-using u16 = uint16_t;
-using u32 = uint32_t;
-
 // ============================================================================
 // Naive retrograde analyzer for the Markov game behind RefGame.
 //
@@ -49,94 +46,14 @@ struct RefRetro {
     static constexpr int NPass  = 3;
     using Game                  = RefGame<M, N, Komi, NPass, DRAW, false>;
 
-    static_assert(CELLS <= 27, "packed state key needs 2*M*N + 9 <= 64 bits");
     static_assert(Komi != (float)(int)Komi, "RefRetro assumes fractional komi (no DRAW from score())");
 
     // -------------------------------
     //             STATE
     // -------------------------------
 
-    struct RawState {
-        Board<M, N> board{};
-        int2 koP      = NO_KO;
-        int player    = 1;
-        int pass      = 0;
-        int koPassed  = 0; // 0 or 1 (only ever set on pass == 1 states)
-
-        bool operator==(const RawState &) const = default;
-    };
-
-    // Key layout (LSB first): 2 bits per cell, row-major | player-1 (1) | pass (2) |
-    // koP (5; 0 = NO_KO, else 1 + m*N + n) | koPassed (1).
-    static constexpr int P_SHIFT  = 2 * CELLS;
-    static constexpr int PS_SHIFT = P_SHIFT + 1;
-    static constexpr int KO_SHIFT = P_SHIFT + 3;
-    static constexpr int KB_SHIFT = P_SHIFT + 8;
-
-    static u64 pack(const RawState &s) {
-        u64 k = 0;
-        for (int m = 0; m < M; m++)
-            for (int n = 0; n < N; n++) k |= (u64)s.board[m][n] << (2 * (m * N + n));
-        u64 ko = (s.koP == NO_KO) ? 0 : (u64)(1 + s.koP.m * N + s.koP.n);
-        k |= (u64)(s.player - 1) << P_SHIFT;
-        k |= (u64)s.pass << PS_SHIFT;
-        k |= ko << KO_SHIFT;
-        k |= (u64)(s.koPassed & 1) << KB_SHIFT;
-        return k;
-    }
-
-    static RawState unpack(u64 k) {
-        RawState s{};
-        for (int m = 0; m < M; m++)
-            for (int n = 0; n < N; n++) s.board[m][n] = (u8)((k >> (2 * (m * N + n))) & 3);
-        s.player   = 1 + (int)((k >> P_SHIFT) & 1);
-        s.pass     = (int)((k >> PS_SHIFT) & 3);
-        int ko     = (int)((k >> KO_SHIFT) & 31);
-        s.koP      = ko == 0 ? NO_KO : int2{(ko - 1) / N, (ko - 1) % N};
-        s.koPassed = (int)((k >> KB_SHIFT) & 1);
-        return s;
-    }
-
-    static int keyPlayer(u64 k) { return 1 + (int)((k >> P_SHIFT) & 1); }
-
-    static u64 mix(u64 x) { // splitmix64 finalizer
-        x += 0x9e3779b97f4a7c15ULL;
-        x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
-        x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
-        return x ^ (x >> 31);
-    }
-    struct KeyHash {
-        size_t operator()(u64 k) const noexcept { return (size_t)mix(k); }
-    };
-    struct RawStateHash {
-        size_t operator()(const RawState &s) const noexcept { return (size_t)mix(pack(s)); }
-    };
-
-    // Any RefGame (histless or not) -> RawState.
-    template <typename G>
-    static RawState fromGame(const G &g) {
-        return RawState{g.b, g.koP, g.player, g.pass, g.koPassed};
-    }
-
-    // RawState -> playable game. Benson regions depend only on the board (each colour's is
-    // computed from that colour's stones alone and is stable under the opponent's moves), so
-    // recomputing both here reproduces what the forward game would carry at this point.
-    template <typename G = Game>
-    static G toGame(const RawState &s) {
-        G g{};
-        g.b              = s.board;
-        g.player         = s.player;
-        g.pass           = s.pass;
-        g.koP            = s.koP;
-        g.koPassed       = s.koPassed;
-        if constexpr (USE_BENSON) {
-            g.bensonBlack    = bensonRegionFast(g.b.binGet(1));
-            g.bensonWhite    = bensonRegionFast(g.b.binGet(2));
-            g.bensonBlackCnt = g.bensonBlack.countColor(1);
-            g.bensonWhiteCnt = g.bensonWhite.countColor(1);
-        }
-        return g;
-    }
+    using RawState = ::RawState<M, N>;
+    using Key      = RawKey<M, N>;
 
     static int2 moveOf(int mv) { return mv < 0 ? NO_KO : int2{mv / N, mv % N}; } // mv = -1 is pass
 
@@ -181,13 +98,13 @@ struct RefRetro {
         std::vector<u32> fwd{};
         std::vector<u64> fwdOff{0};
 
-        u64 rootKey = pack(rootState());
+        u64 rootKey = Key::pack(rootState());
         keys.push_back(rootKey);
         index.emplace(rootKey, 0);
 
         for (size_t i = 0; i < keys.size(); i++) {
-            RawState s = unpack(keys[i]);
-            Game g     = toGame(s);
+            RawState s = Key::unpack(keys[i]);
+            Game g     = Game::fromRaw(s);
             u8 cnt     = 0;
             bool tw    = false;
 
@@ -196,7 +113,7 @@ struct RefRetro {
                 Game c       = g;
                 PlayResult r = c.play(moveOf(mv));
                 if (r.isOther()) {
-                    u64 k           = pack(fromGame(c));
+                    u64 k           = Key::pack(c.raw());
                     auto [it, isNew] = index.try_emplace(k, (u32)keys.size());
                     if (isNew) {
                         if (keys.size() >= 0xFFFFFFFFULL) { fprintf(stderr, "RefRetro: >2^32 states\n"); std::abort(); }
@@ -244,7 +161,7 @@ struct RefRetro {
         queue.reserve(S);
 
         for (size_t i = 0; i < S; i++) {
-            int mover = keyPlayer(keys[i]);
+            int mover = Key::player(keys[i]);
             if (termWin[i]) { // wins immediately via a terminal option
                 val[i]  = mover == 1 ? 1 : -1;
                 dist[i] = 1;
@@ -264,7 +181,7 @@ struct RefRetro {
                 u32 s = preds[e];
                 if (val[s] != UNKNOWN) continue;
                 // Either v wins for s's mover (s resolved now), or it's one more losing option.
-                if (goodFor(keyPlayer(keys[s]), v) || --remaining[s] == 0) {
+                if (goodFor(Key::player(keys[s]), v) || --remaining[s] == 0) {
                     val[s]  = v;
                     dist[s] = dist[t] + 1;
                     queue.push_back(s);
@@ -294,7 +211,7 @@ struct RefRetro {
     }
 
     long findIndex(const RawState &s) const {
-        auto it = index.find(pack(s));
+        auto it = index.find(Key::pack(s));
         return it == index.end() ? -1 : (long)it->second;
     }
 
@@ -304,7 +221,7 @@ struct RefRetro {
         return i < 0 ? OTHER : toResult(val[i]);
     }
     template <typename G>
-    PlayResult lookupGame(const G &g) const { return lookup(fromGame(g)); }
+    PlayResult lookupGame(const G &g) const { return lookup(g.raw()); }
 
     // Plies to game end under optimal play (winner fastest, loser slowest); 0 for draws, -1 if unknown.
     int distance(const RawState &s) const {
@@ -331,7 +248,7 @@ struct RefRetro {
         bool terminal   = false;
     };
     Choice bestMove(const RawState &s) const {
-        Game g = toGame(s);
+        Game g = Game::fromRaw(s);
         Choice best{};
         auto score = [&](PlayResult r, int d) { // higher is better for the mover
             int v = r.isWin() ? 1 : r.isLoss() ? -1 : 0;
@@ -344,7 +261,7 @@ struct RefRetro {
             PlayResult r = c.play(moveOf(mv));
             Choice ch{mv, r, 0, !r.isOther()};
             if (r.isOther()) {
-                RawState t = fromGame(c);
+                RawState t = c.raw();
                 ch.res     = lookup(t);
                 ch.dist    = distance(t);
             }
@@ -356,7 +273,7 @@ struct RefRetro {
     // Print a principal variation from s; stops at game end or after maxPlies (draws loop forever).
     void printLine(RawState s, int maxPlies = 60) const {
         for (int ply = 0; ply < maxPlies; ply++) {
-            Game g = toGame(s);
+            Game g = Game::fromRaw(s);
             g.printCur();
             printf("value %s dist %d\n", name(lookup(s)), distance(s));
             Choice ch = bestMove(s);
@@ -367,7 +284,7 @@ struct RefRetro {
                 return;
             }
             g.play(moveOf(ch.mv));
-            s = fromGame(g);
+            s = g.raw();
         }
         printf("(stopped after %d plies)\n", maxPlies);
     }
@@ -426,7 +343,7 @@ struct RefRetro {
             return st.winMode ? (goodFor(prover, val[j]) && dist[j] < dist[i]) : !losesForProver(val[j]);
         };
 
-        const u64 boardMask = (CELLS * 2 >= 64) ? ~0ULL : ((1ULL << (2 * CELLS)) - 1);
+        const u64 boardMask = Key::BOARD_MASK;
         std::vector<u8> in(S, 0);
         std::vector<u32> queue{0};
         in[0] = 1;
@@ -434,7 +351,7 @@ struct RefRetro {
         std::unordered_map<u64, bool> termBoards{};
 
         auto addTerminal = [&](const Game &c, bool benson) {
-            u64 k = pack(fromGame(c));
+            u64 k = Key::pack(c.raw());
             terminals.emplace(k, benson);
             termBoards.emplace(k & boardMask, true);
             st.edges++;
@@ -446,8 +363,8 @@ struct RefRetro {
 
         for (size_t head = 0; head < queue.size(); head++) {
             u32 i      = queue[head];
-            RawState s = unpack(keys[i]);
-            Game g     = toGame(s);
+            RawState s = Key::unpack(keys[i]);
+            Game g     = Game::fromRaw(s);
 
             if (s.player == prover) {
                 st.proverNodes++;
@@ -462,7 +379,7 @@ struct RefRetro {
                         if (goodFor(prover, r.isWin() ? 1 : -1)) { termFound = true; bestTerm = c; bestMv = mv; }
                         continue;
                     }
-                    long j = findIndex(fromGame(c));
+                    long j = findIndex(c.raw());
                     if (j < 0 || !qualifies(i, (u32)j)) continue;
                     bool shared = greedyShare && in[j];
                     // Prefer shared states (greedy), then the smallest distance to end (win mode).
@@ -488,7 +405,7 @@ struct RefRetro {
                         addTerminal(c, mv >= 0);
                         continue;
                     }
-                    long j = findIndex(fromGame(c));
+                    long j = findIndex(c.raw());
                     if (j < 0 || !qualifies(i, (u32)j)) { st.violations++; continue; }
                     addState((u32)j);
                 }

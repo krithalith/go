@@ -12,17 +12,17 @@ struct RefSearch {
     // -------------------------------
 
     // TODO: Hack: this ref search does not check the koPassed bit. Maybe ok maybe not.
-    struct RawState {
+    struct MyRawState {
         Board<M, N> board;
         int2 koP;
         int player;
         int pass;
 
-        bool operator==(const RawState &) const = default;
+        bool operator==(const MyRawState &) const = default;
     };
 
-    struct RawStateHash { // std::unordered_set is raw ass.
-        std::size_t operator()(const RawState &s) const noexcept {
+    struct MyRawStateHash { // std::unordered_set is raw ass.
+        std::size_t operator()(const MyRawState &s) const noexcept {
             std::size_t h = 0;
 
             auto combine = [&h](std::size_t x) noexcept { h ^= x + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2); };
@@ -40,9 +40,9 @@ struct RefSearch {
         }
     };
 
-    std::unordered_set<RawState, RawStateHash> knownWin{};
-    std::unordered_set<RawState, RawStateHash> knownLoss{};
-    std::unordered_set<RawState, RawStateHash> knownDraw{};
+    std::unordered_set<MyRawState, MyRawStateHash> knownWin{};
+    std::unordered_set<MyRawState, MyRawStateHash> knownLoss{};
+    std::unordered_set<MyRawState, MyRawStateHash> knownDraw{};
 
     // -------------------------------
     //             SYMMETRY
@@ -69,18 +69,18 @@ struct RefSearch {
     static int2 flipRowsKo(int2 p) { return (p == NO_KO) ? NO_KO : int2{M - 1 - p.m, p.n}; }
     static int2 flipColsKo(int2 p) { return (p == NO_KO) ? NO_KO : int2{p.m, N - 1 - p.n}; }
     static int2 transposeKo(int2 p) { return (p == NO_KO) ? NO_KO : int2{p.n, p.m}; }
-    static RawState flipRowsS(const RawState &s) {
-        return RawState{flipRowsB(s.board), flipRowsKo(s.koP), s.player, s.pass};
+    static MyRawState flipRowsS(const MyRawState &s) {
+        return MyRawState{flipRowsB(s.board), flipRowsKo(s.koP), s.player, s.pass};
     }
-    static RawState flipColsS(const RawState &s) {
-        return RawState{flipColsB(s.board), flipColsKo(s.koP), s.player, s.pass};
+    static MyRawState flipColsS(const MyRawState &s) {
+        return MyRawState{flipColsB(s.board), flipColsKo(s.koP), s.player, s.pass};
     }
-    static RawState transposeS(const RawState &s) {
-        return RawState{transposeB(s.board), transposeKo(s.koP), s.player, s.pass};
+    static MyRawState transposeS(const MyRawState &s) {
+        return MyRawState{transposeB(s.board), transposeKo(s.koP), s.player, s.pass};
     }
 
-    PlayResult symmetricCacheCheck(const RawState &s) const {
-        auto tryState = [&](const RawState &v) -> PlayResult {
+    PlayResult symmetricCacheCheck(const MyRawState &s) const {
+        auto tryState = [&](const MyRawState &v) -> PlayResult {
             if (knownWin.contains(v)) return WIN;
             if (knownLoss.contains(v)) return LOSS;
             if (knownDraw.contains(v)) return DRAW;
@@ -88,21 +88,21 @@ struct RefSearch {
         };
 
         if (auto r = tryState(s); !r.isOther()) return r;
-        RawState fr = flipRowsS(s);
+        MyRawState fr = flipRowsS(s);
         if (auto r = tryState(fr); !r.isOther()) return r;
-        RawState fc = flipColsS(s);
+        MyRawState fc = flipColsS(s);
         if (auto r = tryState(fc); !r.isOther()) return r;
-        RawState frfc = flipColsS(fr); // flipRows then flipCols == 180-degree rotation
+        MyRawState frfc = flipColsS(fr); // flipRows then flipCols == 180-degree rotation
         if (auto r = tryState(frfc); !r.isOther()) return r;
 
         if constexpr (M == N) {
-            RawState tp = transposeS(s);
+            MyRawState tp = transposeS(s);
             if (auto r = tryState(tp); !r.isOther()) return r;
-            RawState tpfr = flipRowsS(tp);
+            MyRawState tpfr = flipRowsS(tp);
             if (auto r = tryState(tpfr); !r.isOther()) return r;
-            RawState tpfc = flipColsS(tp);
+            MyRawState tpfc = flipColsS(tp);
             if (auto r = tryState(tpfc); !r.isOther()) return r;
-            RawState tpfrfc = flipColsS(tpfr);
+            MyRawState tpfrfc = flipColsS(tpfr);
             if (auto r = tryState(tpfrfc); !r.isOther()) return r;
         }
 
@@ -111,7 +111,7 @@ struct RefSearch {
 
     // -----------------------------------------------------------------
     // Symmetry extensions: two further relations between cached
-    // RawStates, beyond the board's own geometric symmetries above.
+    // MyRawStates, beyond the board's own geometric symmetries above.
     // Player 1 is black, player 2 is white (matching RefGame/score()).
     //
     // CP-symmetry ("rules 1-4"): flip every stone's color AND swap
@@ -163,11 +163,11 @@ struct RefSearch {
     // koP is colorless and mover-agnostic (see rules_check.py's
     // "koP is colorless" comment from the earlier analysis): neither
     // transform below touches it.
-    static RawState cpFlipS(const RawState &s) {
-        return RawState{colorFlipB(s.board), s.koP, 3 - s.player, s.pass};
+    static MyRawState cpFlipS(const MyRawState &s) {
+        return MyRawState{colorFlipB(s.board), s.koP, 3 - s.player, s.pass};
     }
-    static RawState pFlipS(const RawState &s) {
-        return RawState{s.board, s.koP, 3 - s.player, s.pass};
+    static MyRawState pFlipS(const MyRawState &s) {
+        return MyRawState{s.board, s.koP, 3 - s.player, s.pass};
     }
 
     // Wraps symmetricCacheCheck with the two cross-implication rule
@@ -176,7 +176,7 @@ struct RefSearch {
     // whether rules 1-4 / rules 5-6 respectively may be trusted for
     // this call. Passing both false makes this identical to plain
     // symmetricCacheCheck(s).
-    PlayResult extendedCacheCheck(const RawState &s, bool PSymmetry = false) const { // TODO: Hack: PSim assumed
+    PlayResult extendedCacheCheck(const MyRawState &s, bool PSymmetry = false) const { // TODO: Hack: PSim assumed
         if (auto r = symmetricCacheCheck(s); !r.isOther()) return r;
 
         // TODO: CP axiom, seems pretty obvious.
@@ -190,11 +190,11 @@ struct RefSearch {
         // group acts only on board layout, {cpFlip, pFlip} act only on
         // color/player, so the two commute and composing them this way
         // covers the full combined symmetry group in one pass.
-        auto hit = [&](const RawState &v) { return symmetricCacheCheck(v); };
+        auto hit = [&](const MyRawState &v) { return symmetricCacheCheck(v); };
 
-        RawState cp = cpFlipS(s);
-        RawState p  = pFlipS(s);
-        RawState c  = cpFlipS(p); // pure color flip, no player change; == pFlipS(cp)
+        MyRawState cp = cpFlipS(s);
+        MyRawState p  = pFlipS(s);
+        MyRawState c  = cpFlipS(p); // pure color flip, no player change; == pFlipS(cp)
         bool black  = (s.player == 1);
 
         if (Komi > 0) {

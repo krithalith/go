@@ -5,10 +5,10 @@
 // ============================================================================
 // RefUnGame: the inverse of RefGame's move function, for the histless Markov
 // game with NPass = 3, SuperKoRes = DRAW, fractional komi and optional Benson
-// (UseBenson must match the game's USE_BENSON). Depends only on core.hpp and
+// (USE_BENSON in core.hpp, shared with RefGame). Depends only on core.hpp and
 // benson_fast.hpp; nothing here calls RefGame::play().
 //
-// A state is (board, koP, player, pass, koPassed) exactly as in RefGame.
+// States are core.hpp's RawState<M, N>, exactly as RefGame::raw() produces.
 //
 //   unmoves(s)          every (previous state, move) that leads to the live
 //                       state s with play() == OTHER
@@ -43,26 +43,17 @@
 //   The previous state's own pass/koP/koPassed is history, so every variant
 //   that can exist is emitted (see variants()).
 // ============================================================================
-template <int M_, int N_, float Komi_, bool UseBenson_ = true>
+template <int M_, int N_, float Komi_>
 struct RefUnGame {
     static constexpr int M          = M_;
     static constexpr int N          = N_;
     static constexpr int C          = M * N;
     static constexpr float Komi     = Komi_;
-    static constexpr bool UseBenson = UseBenson_;
-    static constexpr int2 PASS      = {-1, -1};
     using B                         = Board<M, N>;
+    using RawState                  = ::RawState<M, N>;
 
     static_assert(Komi != (float)(int)Komi, "RefUnGame assumes fractional komi");
 
-    struct RawState {
-        B board{};
-        int2 koP     = NO_KO;
-        int player   = 1;
-        int pass     = 0;
-        int koPassed = 0;
-        bool operator==(const RawState &) const = default;
-    };
     struct UnMove {
         RawState prev;
         int2 move; // PASS for a pass
@@ -137,7 +128,7 @@ struct RefUnGame {
     };
     static BensonInfo benson(const B &b) {
         BensonInfo bi{};
-        if constexpr (UseBenson) {
+        if constexpr (USE_BENSON) {
             bi.black    = bensonRegionFast(b.binGet(1));
             bi.white    = bensonRegionFast(b.binGet(2));
             bi.blackCnt = bi.black.countColor(1);
@@ -147,17 +138,17 @@ struct RefUnGame {
     }
     // Same thresholds as RefGame::play(); black is checked first.
     static PlayResult adjudication(const BensonInfo &bi) {
-        if constexpr (!UseBenson) return OTHER;
+        if constexpr (!USE_BENSON) return OTHER;
         if (bi.blackCnt > Komi + (C - bi.blackCnt)) return WIN;
         if (bi.whiteCnt + Komi > (C - bi.whiteCnt)) return LOSS;
         return OTHER;
     }
     static bool adjudicated(const B &b) {
-        if constexpr (!UseBenson) return false;
+        if constexpr (!USE_BENSON) return false;
         return !adjudication(benson(b)).isOther();
     }
     static bool inBenson(const BensonInfo &bi, int x) {
-        if constexpr (!UseBenson) return false;
+        if constexpr (!USE_BENSON) return false;
         return bi.black[x / N][x % N] || bi.white[x / N][x % N];
     }
 
@@ -255,7 +246,7 @@ struct RefUnGame {
             put(q, y, 0);
             put(q, k, (u8)toMove);
             if (!captureShapeOk(q, {k}, mover)) continue;
-            if constexpr (UseBenson) {
+            if constexpr (USE_BENSON) {
                 BensonInfo qi = benson(q);
                 if (inBenson(qi, y) || !adjudication(qi).isOther()) continue;
             }
@@ -298,7 +289,7 @@ struct RefUnGame {
             if (mask & (1 << j))
                 for (int c : regs[j]) { put(pb, c, (u8)(3 - mover)); restored.push_back(c); }
         if (!captureShapeOk(pb, restored, mover)) return false;
-        if constexpr (UseBenson) {
+        if constexpr (USE_BENSON) {
             BensonInfo pi = benson(pb);
             if (inBenson(pi, x)) return false;                                   // move was illegal
             if (!isRoot(pb, mover) && !adjudication(pi).isOther()) return false; // game had already ended
@@ -353,7 +344,7 @@ struct RefUnGame {
     static std::vector<PreTerminal> terminalUnmoves(const B &b) {
         std::vector<PreTerminal> res;
         std::vector<UnMove> tmp;
-        PlayResult adj = UseBenson ? adjudication(benson(b)) : OTHER;
+        PlayResult adj = USE_BENSON ? adjudication(benson(b)) : OTHER;
 
         if (adj.isOther()) {
             // Score endings. 2nd pass from (pass 1, koPassed 0); 3rd pass from pass 2.

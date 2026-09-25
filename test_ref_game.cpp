@@ -73,8 +73,6 @@ static void setup(G &g, int2 p, const char *what) {
     }
 }
 
-static constexpr int2 PASS_MOVE = {-1, -1};
-
 // ===========================================================================
 // 1. INVALID MOVE HANDLING
 // ===========================================================================
@@ -103,7 +101,7 @@ static void test_invalid_moves() {
     check("pass counter incremented", g2.pass == 1);
     check("player flipped after pass", g2.player == 2);
 
-    note("This SECOND pass reaches NPass(=2 default), so the game ends and");
+    note("This SECOND consecutive pass, with no ko pending, ends the game and");
     note("scores right here: empty board, 0-0 raw, minus default komi 0.5");
     note("= -0.5, which is not >0, so White (LOSS-for-black convention) wins.");
     auto r4 = g2.play({99, 99});
@@ -164,13 +162,14 @@ static void test_pass_handling() {
     section("Pass handling and game end");
     note("3x3 board. Black plays a real move, then passes, then plays again,");
     note("to confirm the pass counter resets on any real move and does NOT");
-    note("end the game after just one pass (default NPass=2).");
+    note("end the game after just one pass (two consecutive passes end it");
+    note("when no ko is pending).");
 
     RefGame<3, 3> g{};
     setup(g, {0, 0}, "Black real move");
     check("pass is 0 after a real move", g.pass == 0);
 
-    auto r1 = g.play(PASS_MOVE); // White passes
+    auto r1 = g.play(PASS); // White passes
     check_result("White passes (1st consecutive pass)", r1, OTHER);
     check("pass counter is now 1", g.pass == 1);
 
@@ -182,11 +181,11 @@ static void test_pass_handling() {
     note("Board at this point has Black at (0,0) and (1,1), White has");
     note("nothing -- an overwhelming Black position, so this must be WIN.");
     show(g, "position before the double pass");
-    auto r3 = g.play(PASS_MOVE);
+    auto r3 = g.play(PASS);
     check_result("pass #1", r3, OTHER);
     check("pass counter is 1", g.pass == 1);
-    auto r4 = g.play(PASS_MOVE);
-    check_result("pass #2 -- reaches NPass, ends & scores", r4, WIN);
+    auto r4 = g.play(PASS);
+    check_result("pass #2 -- no ko pending, ends & scores", r4, WIN);
 }
 
 // ===========================================================================
@@ -211,8 +210,8 @@ static void test_scoring() {
         RefGame<1, 4, 0.5f> g{};
         setup(g, {0, 0}, "Black"); setup(g, {0, 3}, "White"); setup(g, {0, 1}, "Black");
         show(g, "board before the double pass (komi=0.5, the default)");
-        setup(g, PASS_MOVE, "White passes");
-        auto r = g.play(PASS_MOVE);
+        setup(g, PASS, "White passes");
+        auto r = g.play(PASS);
         check_result("final pass: 1 - 0.5 = +0.5 -> WIN", r, WIN);
     }
     { // Komi = 1.0f: exact tie after komi (1 - 1 = 0) -> DRAW.
@@ -220,8 +219,8 @@ static void test_scoring() {
         setup(g, {0, 0}, "Black"); setup(g, {0, 3}, "White"); setup(g, {0, 1}, "Black");
         note("Same shape, komi=1.0: 1 - 1 = 0 exactly -> an exact tie now");
         note("resolves to DRAW.");
-        setup(g, PASS_MOVE, "White passes");
-        auto r = g.play(PASS_MOVE);
+        setup(g, PASS, "White passes");
+        auto r = g.play(PASS);
         check_result("final pass: exact tie -> DRAW", r, DRAW);
     }
     { // Komi = 1.5f: 1 - 1.5 = -0.5 -> LOSS, unambiguously (no boundary sensitivity).
@@ -229,8 +228,8 @@ static void test_scoring() {
         setup(g, {0, 0}, "Black"); setup(g, {0, 3}, "White"); setup(g, {0, 1}, "Black");
         note("Same shape, komi=1.5: 1 - 1.5 = -0.5 -> LOSS, no boundary");
         note("ambiguity here regardless of how exact ties are resolved.");
-        setup(g, PASS_MOVE, "White passes");
-        auto r = g.play(PASS_MOVE);
+        setup(g, PASS, "White passes");
+        auto r = g.play(PASS);
         check_result("final pass: -0.5 -> LOSS", r, LOSS);
     }
 
@@ -241,16 +240,32 @@ static void test_scoring() {
     note("  B . B     ('.' is the eye -- reaches only Black)");
     note("  B B B");
     note("8 Black stones + 1 territory point = +9. Overwhelmingly WIN.");
+    note("With USE_BENSON the game ends earlier: once Black's stones are");
+    note("unconditionally alive their area already decides the game, so the");
+    note("ring move completing that is adjudicated WIN on the spot.");
     {
         RefGame<3, 3> g{};
         int2 ring[8] = {{0, 0}, {0, 1}, {0, 2}, {1, 0}, {1, 2}, {2, 0}, {2, 1}, {2, 2}};
+        PlayResult end = OTHER;
+        int placed     = 0;
         for (auto p : ring) {
-            setup(g, p, "Black builds the ring");
-            setup(g, PASS_MOVE, "White passes");
+            end = g.play(p);
+            if (!end.isOther()) break;
+            placed++;
+            end = g.play(PASS);
+            if (!end.isOther()) break;
         }
-        show(g, "board before the final pass");
-        auto r = g.play(PASS_MOVE);
-        check_result("final pass: 8 stones + 1 eye -> WIN", r, WIN);
+        if (end.isOther()) {
+            show(g, "board before the final pass");
+            end = g.play(PASS);
+            check_result("final pass: 8 stones + 1 eye -> WIN", end, WIN);
+        } else {
+            show(g, "board when Benson adjudicated");
+            check_result("Benson adjudication during the build -> WIN", end, WIN);
+        }
+        check(USE_BENSON ? "USE_BENSON: ended by adjudication before the ring closed"
+                         : "no Benson: ended by the final pass",
+              USE_BENSON ? placed < 8 : placed == 8);
     }
 }
 
@@ -265,13 +280,11 @@ static void test_scoring() {
 // requiring a 3rd pass reopens a different problem: nothing then stops BOTH
 // sides habitually double-passing before every real move, for free.
 //
-// The rule implemented here threads the needle without any extra persistent
-// state: two consecutive passes end the game immediately UNLESS the specific
-// position that started the pass streak had an active ko (checked by
-// consulting hist.back(), which -- at the moment the second pass is being
-// processed -- is exactly the position from two plies back, since nothing
-// has been pushed for the second pass itself yet). No new state is needed
-// because that fact was already sitting in ordinary history.
+// The rule implemented here threads the needle with a single bit of state:
+// two consecutive passes end the game immediately UNLESS the pass that
+// started the streak was made while a ko ban was active. That fact is stored
+// in koPassed on the pass == 1 state, so the rule does not depend on history
+// and histless games play the same game.
 static void test_npass3_ko_aware_double_pass() {
     section("NPass=3: pass-as-ko-buffer survives an immediate double-pass");
 
@@ -282,9 +295,9 @@ static void test_npass3_ko_aware_double_pass() {
     {
         RefGame<3, 3, 0.5f, /*NPass=*/3> g{};
         setup(g, {0, 0}, "Black plays a real stone (no ko involved)");
-        setup(g, PASS_MOVE, "White passes");
+        setup(g, PASS, "White passes");
         show(g, "before the 2nd pass -- Black has 1 stone, no ko in sight");
-        auto r = g.play(PASS_MOVE);
+        auto r = g.play(PASS);
         check_result("2nd pass with no ko reason ends the game", r, WIN);
     }
 
@@ -303,9 +316,9 @@ static void test_npass3_ko_aware_double_pass() {
         setup(g, {2, 3}, "White captures the ko -- koP is now (2,2)");
         show(g, "White has captured; koP is active; Black is blocked");
 
-        auto r1 = g.play(PASS_MOVE); // Black's buffering pass
+        auto r1 = g.play(PASS); // Black's buffering pass
         check_result("Black passes as a ko buffer", r1, OTHER);
-        auto r2 = g.play(PASS_MOVE); // White passes right back -- the critical move
+        auto r2 = g.play(PASS); // White passes right back -- the critical move
         check_result("White passes back (2nd consecutive pass)", r2, OTHER);
         note("^ game did NOT end, unlike the baseline above, because a ko");
         note("  was genuinely active when this pass streak started.");
@@ -325,9 +338,9 @@ static void test_npass3_ko_aware_double_pass() {
         setup(g, {3, 2}, "White: wall"); setup(g, {3, 3}, "Black: wall");
         setup(g, {2, 1}, "White: wall"); setup(g, {2, 4}, "Black: wall");
         setup(g, {2, 3}, "White captures the ko");
-        setup(g, PASS_MOVE, "Black passes");
-        setup(g, PASS_MOVE, "White passes -- survives, as in (b)");
-        auto r = g.play(PASS_MOVE); // Black passes a 3rd time in a row
+        setup(g, PASS, "Black passes");
+        setup(g, PASS, "White passes -- survives, as in (b)");
+        auto r = g.play(PASS); // Black passes a 3rd time in a row
         check_result("3rd consecutive pass -- hard cap, always ends", r, LOSS);
     }
 
@@ -338,9 +351,9 @@ static void test_npass3_ko_aware_double_pass() {
     {
         RefGame<3, 3, 0.5f, /*NPass=*/3, DRAW, /*UseHist=*/false> g{};
         setup(g, {0, 0}, "Black plays a real stone (no ko involved)");
-        setup(g, PASS_MOVE, "White passes");
+        setup(g, PASS, "White passes");
         check("koPassed false after a pass with no ko", !g.koPassed);
-        auto r = g.play(PASS_MOVE);
+        auto r = g.play(PASS);
         check_result("UseHist=false: 2nd pass ends the game too", r, WIN);
     }
     {
@@ -350,9 +363,9 @@ static void test_npass3_ko_aware_double_pass() {
         setup(g, {3, 2}, "White: wall"); setup(g, {3, 3}, "Black: wall");
         setup(g, {2, 1}, "White: wall"); setup(g, {2, 4}, "Black: wall");
         setup(g, {2, 3}, "White captures the ko");
-        setup(g, PASS_MOVE, "Black passes under the ko ban");
+        setup(g, PASS, "Black passes under the ko ban");
         check("koPassed set after passing under a ko ban", g.koPassed);
-        auto r = g.play(PASS_MOVE);
+        auto r = g.play(PASS);
         check_result("UseHist=false: ko-buffer double pass survives", r, OTHER);
         check("koPassed cleared once pass != 1", !g.koPassed);
         auto r2 = g.play({2, 2});
@@ -371,9 +384,9 @@ static void test_suicide() {
     note("stone has zero liberties -> must be rejected as suicide.");
     {
         RefGame<3, 3> g{};
-        setup(g, PASS_MOVE, "Black passes (just to get to White's turn)");
+        setup(g, PASS, "Black passes (just to get to White's turn)");
         setup(g, {0, 1}, "White stone with outside liberty (0,2)");
-        setup(g, PASS_MOVE, "Black passes again");
+        setup(g, PASS, "Black passes again");
         setup(g, {1, 0}, "White stone with outside liberty (2,0)");
         show(g, "before Black's suicide attempt at (0,0)");
         auto before = g.b;
@@ -406,7 +419,7 @@ static void test_suicide() {
         setup(g, {1, 2}, "White");
         setup(g, {1, 0}, "Black");
         setup(g, {2, 0}, "White");
-        setup(g, PASS_MOVE, "Black passes (wastes a turn)");
+        setup(g, PASS, "Black passes (wastes a turn)");
         setup(g, {2, 1}, "White completes the wall");
         show(g, "before Black plays (1,1) -- their own group's last liberty");
         auto r = g.play({1, 1});
@@ -426,16 +439,18 @@ static void test_suicide() {
 // ===========================================================================
 static void test_captures_basic() {
     section("Captures: single stone and a 2-stone group");
-    note("3x3: single White stone at (1,1) surrounded on 3 sides by Black,");
+    note("5x5: single White stone at (1,1) surrounded on 3 sides by Black,");
     note("with its 4th side (0,1) open. Black plays (0,1) to capture it.");
+    note("(On 3x3 the resulting Black stones would be unconditionally alive");
+    note("and, with USE_BENSON, the capture itself would be adjudicated.)");
     {
-        RefGame<3, 3> g{};
+        RefGame<5, 5> g{};
         setup(g, {1, 0}, "Black");
         setup(g, {1, 1}, "White (target)");
         setup(g, {1, 2}, "Black");
-        setup(g, PASS_MOVE, "White passes");
+        setup(g, PASS, "White passes");
         setup(g, {2, 1}, "Black");
-        setup(g, PASS_MOVE, "White passes");
+        setup(g, PASS, "White passes");
         show(g, "before");
         auto r = g.play({0, 1});
         check_result("Black captures the lone White stone", r, OTHER);
@@ -452,11 +467,11 @@ static void test_captures_basic() {
         setup(g, {1, 0}, "Black");
         setup(g, {1, 2}, "White (target)");
         setup(g, {0, 2}, "Black");
-        setup(g, PASS_MOVE, "White passes");
+        setup(g, PASS, "White passes");
         setup(g, {2, 2}, "Black");
-        setup(g, PASS_MOVE, "White passes");
+        setup(g, PASS, "White passes");
         setup(g, {1, 3}, "Black");
-        setup(g, PASS_MOVE, "White passes");
+        setup(g, PASS, "White passes");
         show(g, "before");
         auto r = g.play({2, 1});
         check_result("Black captures the 2-stone White group", r, OTHER);
@@ -518,9 +533,9 @@ static void test_capture_triple() {
     setup(g, {1, 3}, "Black: blocker for (0,3)");
     setup(g, {0, 3}, "White (target)");
     setup(g, {2, 2}, "Black: blocker for (1,2)'s other side");
-    setup(g, PASS_MOVE, "White passes");
+    setup(g, PASS, "White passes");
     setup(g, {0, 4}, "Black: blocker for (0,3)'s other side");
-    setup(g, PASS_MOVE, "White passes");
+    setup(g, PASS, "White passes");
     show(g, "before Black plays (0,2)");
     auto r = g.play({0, 2});
     check_result("Black captures all three White singles at once", r, OTHER);
@@ -546,13 +561,13 @@ static void test_capture_quadruple() {
     setup(g, {2, 0}, "Black: blocker");
     setup(g, {3, 2}, "White (target, south)");
     setup(g, {2, 4}, "Black: blocker");
-    setup(g, PASS_MOVE, "White passes");
+    setup(g, PASS, "White passes");
     setup(g, {3, 1}, "Black: blocker");
-    setup(g, PASS_MOVE, "White passes");
+    setup(g, PASS, "White passes");
     setup(g, {3, 3}, "Black: blocker");
-    setup(g, PASS_MOVE, "White passes");
+    setup(g, PASS, "White passes");
     setup(g, {4, 2}, "Black: blocker");
-    setup(g, PASS_MOVE, "White passes");
+    setup(g, PASS, "White passes");
     show(g, "before Black plays the center (2,2)");
     auto r = g.play({2, 2});
     check_result("Black captures all four White singles at once", r, OTHER);
@@ -588,12 +603,14 @@ static void test_non_square_board() {
 
 static void test_1d_board_capture() {
     section("1-D board (M=1): a point has at most 2 neighbours");
-    note("1x5 board. Only one dimension exists at all, so no point can ever");
+    note("1x7 board. Only one dimension exists at all, so no point can ever");
     note("have more than 2 neighbours (no 'up/down'). Black at (0,1), White");
     note("at (0,2) with its only liberty at (0,3). Black plays (0,3) to");
     note("capture -- this only works if neighbors() correctly returns");
-    note("nothing for the (nonexistent) row +-1 direction when M=1.");
-    RefGame<1, 5> g{};
+    note("nothing for the (nonexistent) row +-1 direction when M=1. (On 1x5");
+    note("Black's two stones would have three one-point eyes, i.e. be");
+    note("unconditionally alive, and USE_BENSON would adjudicate the capture.)");
+    RefGame<1, 7> g{};
     setup(g, {0, 1}, "Black");
     setup(g, {0, 2}, "White (target)");
     show(g, "before");
@@ -626,12 +643,12 @@ static void run_superko_cycle(const char *label, PlayResult expected_on_cycle) {
     setup(g, {2, 4}, "Black: wall");
 
     setup(g, {2, 3}, "White captures the ko (1st time)");
-    setup(g, PASS_MOVE, "Black passes");
-    setup(g, PASS_MOVE, "White passes");
+    setup(g, PASS, "Black passes");
+    setup(g, PASS, "White passes");
     auto r_recapture = g.play({2, 2}); // Black recaptures
     check_result("Black's recapture is an ordinary, un-flagged move", r_recapture, OTHER);
-    setup(g, PASS_MOVE, "White passes");
-    setup(g, PASS_MOVE, "Black passes");
+    setup(g, PASS, "White passes");
+    setup(g, PASS, "Black passes");
 
     auto r_cycle = g.play({2, 3}); // White captures the ko a 2nd time -- repeats history
     check_result(label, r_cycle, expected_on_cycle);

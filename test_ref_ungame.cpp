@@ -27,22 +27,6 @@ static void check(const char *what, bool ok) {
 }
 
 template <int M, int N>
-static u64 packState(const Board<M, N> &b, int2 koP, int player, int pass, int koPassed) {
-    constexpr int C = M * N;
-    u64 k = 0;
-    for (int i = 0; i < C; i++) k |= (u64)b[i / N][i % N] << (2 * i);
-    u64 ko = koP == NO_KO ? 0 : (u64)(1 + koP.m * N + koP.n);
-    return k | (u64)(player - 1) << (2 * C) | (u64)pass << (2 * C + 1) | ko << (2 * C + 3) |
-           (u64)koPassed << (2 * C + 8);
-}
-template <int M, int N>
-static u64 packBoard(const Board<M, N> &b) {
-    u64 k = 0;
-    for (int i = 0; i < M * N; i++) k |= (u64)b[i / N][i % N] << (2 * i);
-    return k;
-}
-
-template <int M, int N>
 static bool legalBoard(const Board<M, N> &b) {
     constexpr int C = M * N;
     for (int i = 0; i < C; i++) {
@@ -71,7 +55,8 @@ static bool legalBoard(const Board<M, N> &b) {
 template <int M, int N, float K>
 static void run() {
     using G  = RefGame<M, N, K, 3, DRAW, false>;
-    using UG = RefUnGame<M, N, K, USE_BENSON>;
+    using UG = RefUnGame<M, N, K>;
+    using Key = RawKey<M, N>;
     constexpr int C = M * N;
     auto t0 = std::chrono::steady_clock::now();
 
@@ -83,7 +68,7 @@ static void run() {
     std::vector<std::vector<Edge>> into;
     std::map<u64, std::vector<Term>> terms;
 
-    auto keyOf = [](const G &g) { return packState<M, N>(g.b, g.koP, g.player, g.pass, g.koPassed); };
+    auto keyOf = [](const G &g) { return Key::pack(g.raw()); };
     games.push_back(G{});
     index[keyOf(games[0])] = 0;
     into.emplace_back();
@@ -93,7 +78,7 @@ static void run() {
         u64 pk = keyOf(g);
         for (int mv = 0; mv <= C; mv++) {
             G c          = g;
-            PlayResult r = c.play(mv == C ? int2{-1, -1} : int2{mv / N, mv % N});
+            PlayResult r = c.play(mv == C ? PASS : int2{mv / N, mv % N});
             if (r.isOther()) {
                 auto [it, isNew] = index.try_emplace(keyOf(c), (uint32_t)games.size());
                 if (isNew) { games.push_back(c); into.emplace_back(); }
@@ -103,7 +88,7 @@ static void run() {
                 // Every illegal case in play() (occupied, ko point, Benson region, suicide) returns
                 // before the player switches; a game-ending move always switches.
                 if (c.player == g.player) continue;
-                terms[packBoard<M, N>(c.b)].push_back({pk, mv, (int)r.kind});
+                terms[Key::packBoard(c.b)].push_back({pk, mv, (int)r.kind});
                 termCnt++;
             }
         }
@@ -113,11 +98,9 @@ static void run() {
     size_t stateBad = 0;
     for (size_t i = 0; i < games.size(); i++) {
         const G &g = games[i];
-        typename UG::RawState s{g.b, g.koP, g.player, g.pass, g.koPassed};
         std::vector<Edge> got;
-        for (auto &u : UG::unmoves(s))
-            got.push_back({packState<M, N>(u.prev.board, u.prev.koP, u.prev.player, u.prev.pass, u.prev.koPassed),
-                           u.move == UG::PASS ? C : u.move.m * N + u.move.n});
+        for (auto &u : UG::unmoves(g.raw()))
+            got.push_back({Key::pack(u.prev), u.move == PASS ? C : u.move.m * N + u.move.n});
         std::vector<Edge> want = into[i];
         std::sort(got.begin(), got.end());
         std::sort(want.begin(), want.end());
@@ -141,9 +124,8 @@ static void run() {
         legalBoards++;
         std::vector<Term> got;
         for (auto &t : UG::terminalUnmoves(b))
-            got.push_back({packState<M, N>(t.prev.board, t.prev.koP, t.prev.player, t.prev.pass, t.prev.koPassed),
-                           t.move == UG::PASS ? C : t.move.m * N + t.move.n, (int)t.result.kind});
-        auto it                = terms.find(packBoard<M, N>(b));
+            got.push_back({Key::pack(t.prev), t.move == PASS ? C : t.move.m * N + t.move.n, (int)t.result.kind});
+        auto it                = terms.find(Key::packBoard(b));
         std::vector<Term> want = it == terms.end() ? std::vector<Term>{} : it->second;
         std::sort(got.begin(), got.end());
         std::sort(want.begin(), want.end());
