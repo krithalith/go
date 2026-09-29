@@ -3,9 +3,10 @@
 //   ./out [options]         (add -DREF_USE_BENSON=false for the no-Benson game)
 // Options:
 //   -d FILE     after solving, dump every state's value to FILE (2 bits per state, see dumpValues()).
-//               FILE = auto: a name with all parameters, e.g. markov-5x5-komi0.5-benson1-densesym1-wdl2.bin
+//               A last path component "auto" (or a path ending in '/') is replaced by a name with all
+//               parameters, e.g. -d /data/go/auto -> /data/go/markov-5x5-komi0.5-benson1-densesym1-wdl2.bin
 //   -r FILE     don't solve: build the index and read the values from a dump made with -d
-//               (FILE = auto: the same automatic name).
+//               (same "auto" rule, so -r /data/go/auto finds the file -d /data/go/auto wrote).
 //   -R K        K random certificates from the empty board (seeds 1..K): one random winning move
 //               for the winner, every move for the loser; not checked for cycles. Prints each size
 //               and min / mean / max. For a drawn root, one set per side (non-losing moves).
@@ -26,7 +27,15 @@
 int main(int argc, char **argv) {
     using D = DenseRetro<RM, RN, KOMI>;
     const char *dumpPath = nullptr, *readPath = nullptr;
-    const std::string autoName = D::autoDumpName();
+    // "auto", "dir/auto" or "dir/" -> the automatic name (in that directory).
+    auto resolve = [](const char *p) {
+        std::string s = p, name = D::autoDumpName();
+        if (s == "auto") return name;
+        if (s.size() >= 5 && s.compare(s.size() - 5, 5, "/auto") == 0) return s.substr(0, s.size() - 4) + name;
+        if (!s.empty() && s.back() == '/') return s + name;
+        return s;
+    };
+    std::string dumpStr, readStr;
     bool maps = true;
     int randomCerts = 0;
     for (int i = 1; i < argc; i++) {
@@ -36,8 +45,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "-R") && i + 1 < argc) randomCerts = atoi(argv[++i]);
         else { fprintf(stderr, "unknown option %s (see the comment at the top of the source)\n", argv[i]); return 2; }
     }
-    if (dumpPath && !strcmp(dumpPath, "auto")) dumpPath = autoName.c_str();
-    if (readPath && !strcmp(readPath, "auto")) readPath = autoName.c_str();
+    if (dumpPath) dumpStr = resolve(dumpPath), dumpPath = dumpStr.c_str();
+    if (readPath) readStr = resolve(readPath), readPath = readStr.c_str();
     printf("DenseRetro %dx%d komi %.1f (Benson %d)\n", RM, RN, KOMI, (int)USE_BENSON);
     D d;
     auto t0 = std::chrono::steady_clock::now();
