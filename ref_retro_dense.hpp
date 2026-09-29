@@ -4,6 +4,8 @@
 #include "ref_ungame_markov.hpp"
 #include "fast_markov.hpp"
 #include <atomic>
+#include <cstring>
+#include <string>
 #if defined(__BMI2__)
 #include <immintrin.h>
 #endif
@@ -384,7 +386,7 @@ struct DenseRetro {
     // All boards, in parallel over black masks. f(b, w, boardIdx, koIdx, nk, acc) with a per-thread
     // accumulator; returns the sum of the accumulators.
     struct Acc {
-        u64 a = 0, b = 0;
+        u64 a = 0, b = 0, c = 0, d = 0;
     };
     // With a label, prints progress every 10% (by boards).
     template <class F>
@@ -412,6 +414,8 @@ struct DenseRetro {
             {
                 tot.a += loc.a;
                 tot.b += loc.b;
+                tot.c += loc.c;
+                tot.d += loc.d;
             }
         }
         return tot;
@@ -666,9 +670,12 @@ struct DenseRetro {
         }
         if (verbose) {
             auto c = counts();
+            auto a = absCounts();
             printf("  solve done: %d levels | mover-WIN %llu  DRAW %llu  mover-LOSS %llu | root %s (dist %d) [%.1fs]\n",
                    levels, (unsigned long long)c[2], (unsigned long long)c[1], (unsigned long long)c[0],
                    name(rootValue()), rootDist, secs());
+            printf("  by colour:  black wins %llu  draw %llu  white wins %llu\n", (unsigned long long)a[0],
+                   (unsigned long long)a[1], (unsigned long long)a[2]);
         }
     }
 
@@ -703,5 +710,343 @@ struct DenseRetro {
             else l++;
         }
         return {l, d, w};
+    }
+
+    // {black wins, draw, white wins} over all canonical states (the player to move of each state is
+    // known from the walk).
+    std::array<u64, 3> absCounts() const {
+        Acc bw = walkParallel([&](Mask b, Mask w, u64 bi, const u64 *koIdx, int nk, Acc &acc) {
+            auto add = [&](int player, u64 idx) {
+                int c = get(idx);
+                if (pending(c)) return;
+                if ((player == 1) == isWin(c)) acc.a++; // black wins
+                else acc.b++;                            // white wins
+            };
+            add(1, 2 * bi);
+            add(2, 2 * bi + 1);
+            if (nk) {
+                int pl[2 * C], cell[2 * C];
+                koList(b, w, stabOf(b, w), pl, cell, nk);
+                for (int j = 0; j < nk; j++) add(pl[j], koIdx[j]);
+            }
+        });
+        return {bw.a, nStates - bw.a - bw.b, bw.b};
+    }
+
+    // -------------------------------
+    //         MOVE ANALYSIS
+    // -------------------------------
+
+    // Absolute result (WIN = black wins) of a state.
+    PlayResult resultOf(const St &s) const {
+        int c = get(indexOfSt(s));
+        if (pending(c)) return DRAW;
+        return (s.player == 1) == isWin(c) ? WIN : LOSS;
+    }
+    struct MoveInfo {
+        int mv;          // -1 = pass, else cell
+        PlayResult res;  // absolute
+        bool terminal;   // the move ends the game
+        St child;
+    };
+    std::vector<MoveInfo> moveInfo(const St &s) const {
+        std::vector<MoveInfo> out;
+        Fast::moves(s, [&](int mv, PlayResult r, const St &c) {
+            out.push_back({mv, r.isOther() ? resultOf(c) : r, !r.isOther(), c});
+            return true;
+        });
+        return out;
+    }
+    // One board as rows of 4-character cells: X / O stones, '.' illegal, else the result of playing
+    // there: B = black wins, W = white wins, D = draw.
+    std::vector<std::string> moveMapLines(const St &s, const char *title) const {
+        std::vector<std::string> cell(C);
+        for (int i = 0; i < C; i++) cell[i] = (s.b >> i & 1) ? "  X " : (s.w >> i & 1) ? "  O " : "  . ";
+        std::string pass = "illegal";
+        auto fmt = [](const MoveInfo &m) { return std::string(1, m.res.isWin() ? 'B' : m.res.isLoss() ? 'W' : 'D') + "   "; };
+        for (auto &m : moveInfo(s)) {
+            if (m.mv < 0) pass = fmt(m) + (m.terminal ? " (ends)" : "");
+            else cell[m.mv] = " " + fmt(m).substr(0, 3);
+        }
+        std::vector<std::string> lines;
+        lines.push_back(title);
+        for (int r = 0; r < M; r++) {
+            std::string l;
+            for (int c = 0; c < N; c++) l += cell[r * N + c];
+            lines.push_back(l);
+        }
+        lines.push_back("pass: " + pass);
+        return lines;
+    }
+    static void printSideBySide(const std::vector<std::vector<std::string>> &boards, int perRow) {
+        size_t width = 0;
+        for (auto &b : boards)
+            for (auto &l : b) width = std::max(width, l.size());
+        width += 3;
+        for (size_t i = 0; i < boards.size(); i += perRow) {
+            size_t rows = 0;
+            for (size_t j = i; j < std::min(boards.size(), i + perRow); j++) rows = std::max(rows, boards[j].size());
+            for (size_t r = 0; r < rows; r++) {
+                std::string l;
+                for (size_t j = i; j < std::min(boards.size(), i + perRow); j++) {
+                    std::string t = r < boards[j].size() ? boards[j][r] : "";
+                    t.resize(width, ' ');
+                    l += t;
+                }
+                while (!l.empty() && l.back() == ' ') l.pop_back();
+                printf("%s\n", l.c_str());
+            }
+            printf("\n");
+        }
+    }
+    // Black's first moves from the empty board, and white's replies to every black first move.
+    void printOpeningMaps(int perRow = 0) const {
+        if (!perRow) perRow = std::max(1, 120 / (4 * N + 3));
+        St root{0, 0, -1, 1};
+        printf("Results after each first move (B = black wins, W = white wins, D = draw):\n\n");
+        printSideBySide({moveMapLines(root, "black to move, empty board")}, 1);
+        std::vector<std::vector<std::string>> replies;
+        for (auto &m : moveInfo(root)) {
+            if (m.terminal) continue;
+            char t[64];
+            if (m.mv < 0) snprintf(t, sizeof t, "white to move after B pass");
+            else snprintf(t, sizeof t, "white to move after B %d,%d", m.mv / N, m.mv % N);
+            replies.push_back(moveMapLines(m.child, t));
+        }
+        printf("White's replies:\n\n");
+        printSideBySide(replies, perRow);
+    }
+
+    // -------------------------------
+    //          DUMP / LOAD
+    // -------------------------------
+
+    // Binary dump of every state's value in state-index order (the order defined by this class:
+    // boards by (canonical black mask, pext of white), no-ko states 2*board + player-1, then the
+    // ko states tier by tier; indexOf() maps any state to its index). Layout:
+    //   header (64 bytes): "DENSEV1\0", u32 M, u32 N, float komi, u32 benson, u64 nBoards,
+    //                      u64 nStates, u64 nKo, 16 bytes zero
+    //   values: 2 bits per state, 4 per byte, state i in bits 2*(i%4).. of byte i/4:
+    //           0 = draw, 1 = the player to move wins, 2 = the player to move loses.
+    struct DumpHeader {
+        char magic[8] = {'D', 'E', 'N', 'S', 'E', 'V', '1', 0};
+        u32 m = M, n = N;
+        float komi = Komi;
+        u32 benson = USE_BENSON;
+        u64 nBoards = 0, nStates = 0, nKo = 0;
+        u64 pad[2] = {0, 0};
+    };
+    static_assert(sizeof(DumpHeader) == 64);
+
+    bool dumpValues(const char *path) const {
+        FILE *f = fopen(path, "wb");
+        if (!f) { perror(path); return false; }
+        DumpHeader h;
+        h.nBoards = nBoards, h.nStates = nStates, h.nKo = nKo;
+        fwrite(&h, sizeof h, 1, f);
+        const u64 CH = 1ULL << 28; // states per chunk (64 MB out)
+        std::vector<u8> buf(CH / 4);
+        for (u64 s0 = 0; s0 < nStates; s0 += CH) {
+            u64 n = std::min(CH, nStates - s0), nb = (n + 3) / 4;
+            DENSE_PRAGMA(omp parallel for schedule(static))
+            for (long long k = 0; k < (long long)nb; k++) {
+                u8 byte = 0;
+                for (int j = 0; j < 4; j++) {
+                    u64 i = s0 + 4 * (u64)k + j;
+                    if (i >= nStates) break;
+                    int c = get(i);
+                    byte |= (u8)((pending(c) ? 0 : isWin(c) ? 1 : 2) << (2 * j));
+                }
+                buf[k] = byte;
+            }
+            if (fwrite(buf.data(), 1, nb, f) != nb) { perror(path); fclose(f); return false; }
+        }
+        fclose(f);
+        return true;
+    }
+    // Build the index and load a dump (instead of solve()).
+    bool loadValues(const char *path) {
+        if constexpr (USE_BENSON) Fast::bensonTable();
+        buildIndex();
+        FILE *f = fopen(path, "rb");
+        if (!f) { perror(path); return false; }
+        DumpHeader h, want;
+        want.nBoards = nBoards, want.nStates = nStates, want.nKo = nKo;
+        if (fread(&h, sizeof h, 1, f) != 1 || memcmp(&h, &want, sizeof h) != 0) {
+            fprintf(stderr, "%s: header does not match this board / komi / Benson setting\n", path);
+            fclose(f);
+            return false;
+        }
+        codes.assign((nStates + PER - 1) / PER, 0);
+        const u64 CH = 1ULL << 28;
+        std::vector<u8> buf(CH / 4);
+        for (u64 s0 = 0; s0 < nStates; s0 += CH) {
+            u64 n = std::min(CH, nStates - s0), nb = (n + 3) / 4;
+            if (fread(buf.data(), 1, nb, f) != nb) { fprintf(stderr, "%s: truncated\n", path); fclose(f); return false; }
+            // Whole value words only per thread: chunk sizes are multiples of PER * 4 except the last.
+            DENSE_PRAGMA(omp parallel for schedule(static))
+            for (long long wd = (long long)(s0 / PER); wd < (long long)((s0 + n + PER - 1) / PER); wd++) {
+                for (u64 i = std::max<u64>(wd * PER, s0); i < std::min<u64>((wd + 1) * PER, s0 + n); i++) {
+                    int v = buf[(i - s0) / 4] >> (2 * ((i - s0) % 4)) & 3;
+                    int c = v == 0 ? 0 : v == 1 ? WIN_DONE : LOSS_DONE; // draw: any pending code
+                    codes[wd] |= (u64)c << (BITS * (i % PER));
+                }
+            }
+        }
+        fclose(f);
+        rootIdx  = indexOf(RawState{});
+        rootDist = 0;
+        return true;
+    }
+
+    // -------------------------------
+    //           CERTIFICATE
+    // -------------------------------
+
+    struct CertStats {
+        int prover = 0;                 // 1 = black, 2 = white
+        bool winMode = false;           // forced win vs non-loss (the root is a draw)
+        u64 states = 0, proverNodes = 0, opponentNodes = 0, edges = 0, terminalEdges = 0;
+        u64 violations = 0;             // must be 0
+    };
+    // Random certificate from the empty board: ONE move at every prover node, ALL legal moves at
+    // opponent nodes (symmetric positions merged: states are canonical). The kept move is an
+    // immediate winning ending if there is one, else a uniformly random winning move (non-losing
+    // when the root is a draw and the prover only holds the draw). Not checked for cycles (a
+    // cycle would be a superko draw, so the result is the size of a randomly extracted strategy,
+    // not necessarily a proof). prover = 0: the winner, black if the root is a draw.
+    CertStats certificate(int prover = 0, u64 seed = 1) {
+        CertStats st;
+        int rootC = get(rootIdx);
+        if (!prover) prover = (!pending(rootC) && !isWin(rootC)) ? 2 : 1; // root: black to move
+        st.prover  = prover;
+        st.winMode = !pending(rootC) && (isWin(rootC) == (prover == 1));
+        if (!st.winMode && !pending(rootC)) { printf("  certificate: the root is lost for the prover\n"); return st; }
+        return randomCertificate(st, seed);
+    }
+    // The canonical representative of a state (the one the index stores).
+    St canonSt(const St &s) const {
+        Canon c = canon(s.b, s.w);
+        int ko  = s.ko < 0 ? -1 : koRep(syms[c.g].img[s.ko], c.stab);
+        return St{c.b, c.w, ko, s.player};
+    }
+
+    // Random certificate, in place: membership is marked in the value array itself with the
+    // per-level codes that are unused after the solve (WIN_AT / LOSS_AT: 0 = in, not yet expanded,
+    // 1 = expanded; draws are normalized to code 0 and marked 1 / 2), and expanded by repeated
+    // parallel walks until a walk adds nothing. No extra memory, so it runs on 5x5. The random
+    // choice at a prover node depends only on (seed, state index), so the result does not depend
+    // on the thread count or the visiting order. Codes are restored afterwards.
+    CertStats randomCertificate(CertStats st, u64 seed) {
+        const int prover = st.prover;
+        const bool win   = st.winMode;
+        auto t0 = std::chrono::steady_clock::now();
+        // Normalize draws (leftover counters) to code 0.
+        DENSE_PRAGMA(omp parallel for schedule(static))
+        for (long long i = 0; i < (long long)nStates; i++)
+            if (pending(get(i)) && get(i) != 0) put(i, 0);
+        auto marked     = [&](int c) { return c == WIN_AT(0) || c == LOSS_AT(0) || c == 1; }; // in, unexpanded
+        auto addToCert  = [&](u64 i) {
+            int old = update(i, [](int c) {
+                return c == WIN_DONE ? WIN_AT(0) : c == LOSS_DONE ? LOSS_AT(0) : c == 0 ? 1 : -1;
+            });
+            return old == WIN_DONE || old == LOSS_DONE || old == 0;
+        };
+        auto setExpanded = [&](u64 i) {
+            update(i, [](int c) { return c == WIN_AT(0) ? WIN_AT(1) : c == LOSS_AT(0) ? LOSS_AT(1) : c == 1 ? 2 : -1; });
+        };
+        auto proverWins = [&](int player, u64 i) { // +1 / 0 / -1 from the prover's view
+            int c = get(i);
+            if (pending(c)) return 0;
+            return ((player == 1) == isWin(c)) == (prover == 1) ? 1 : -1;
+        };
+        addToCert(rootIdx);
+        // acc: a = states expanded, b = states newly added, c = edges (d = ending edges), plus
+        // violations / node split via atomics below.
+        std::atomic<u64> violations{0}, proverNodes{0};
+        u64 states = 0, edges = 0, termEdges = 0;
+        int passes = 0;
+        while (true) {
+            passes++;
+            Acc pass = walkParallel([&](Mask b, Mask w, u64 bi, const u64 *koIdx, int nk, Acc &acc) {
+                auto expand = [&](int player, int ko, u64 idx) {
+                    if (!marked(get(idx))) return;
+                    setExpanded(idx);
+                    acc.a++;
+                    St s{b, w, ko, player};
+                    if (player == prover) {
+                        proverNodes++;
+                        bool termWin = false, found = false;
+                        u64 bestI = 0, nCand = 0, h = mix64(seed * 0x9e3779b97f4a7c15ULL ^ mix64(idx));
+                        Fast::moves(s, [&](int, PlayResult r, const St &c) {
+                            if (!r.isOther()) {
+                                if (r.isWin() == (prover == 1)) { termWin = true; return false; }
+                                return true;
+                            }
+                            u64 ci = indexOfSt(c);
+                            int pw = proverWins(c.player, ci);
+                            if (win ? pw <= 0 : pw < 0) return true;
+                            nCand++; // reservoir sampling: keep the k-th candidate with probability 1/k
+                            if (mix64(h + nCand) % nCand == 0) found = true, bestI = ci;
+                            return true;
+                        });
+                        acc.c++;
+                        if (termWin) { acc.d++; return; }
+                        if (!found) { violations++; return; }
+                        acc.b += addToCert(bestI);
+                    } else {
+                        Fast::moves(s, [&](int, PlayResult r, const St &c) {
+                            acc.c++;
+                            if (!r.isOther()) {
+                                acc.d++;
+                                if (r.isWin() != (prover == 1)) violations++; // opponent ends it in its favour
+                                return true;
+                            }
+                            u64 ci = indexOfSt(c);
+                            if (proverWins(c.player, ci) < (win ? 1 : 0)) violations++;
+                            acc.b += addToCert(ci);
+                            return true;
+                        });
+                    }
+                };
+                expand(1, -1, 2 * bi);
+                expand(2, -1, 2 * bi + 1);
+                if (nk) {
+                    bool any = false;
+                    for (int j = 0; j < nk && !any; j++) any = marked(get(koIdx[j]));
+                    if (!any) return;
+                    int pl[2 * C], cell[2 * C];
+                    koList(b, w, stabOf(b, w), pl, cell, nk);
+                    for (int j = 0; j < nk; j++) expand(pl[j], cell[j], koIdx[j]);
+                }
+            });
+            states += pass.a, edges += pass.c, termEdges += pass.d;
+            if (pass.a == 0) break; // nothing left to expand (states added late in a walk wait for the next one)
+        }
+        // Restore the plain values.
+        DENSE_PRAGMA(omp parallel for schedule(static))
+        for (long long i = 0; i < (long long)nStates; i++) {
+            int c = get(i);
+            if (c == WIN_AT(0) || c == WIN_AT(1)) put(i, WIN_DONE);
+            else if (c == LOSS_AT(0) || c == LOSS_AT(1)) put(i, LOSS_DONE);
+            else if (c == 1 || c == 2) put(i, 0);
+        }
+        st.states        = states;
+        st.proverNodes   = proverNodes;
+        st.opponentNodes = states - proverNodes;
+        st.edges         = edges;
+        st.terminalEdges = termEdges;
+        st.violations    = violations;
+        if (verbose)
+            printf("  certificate (%s, %s, random moves seed %llu, not checked for cycles): %llu states (%.4f%% of %llu)"
+                   " = %llu %s-to-move + %llu %s-to-move, %llu edges (%llu ending the game), violations %llu"
+                   " [%d walks, %.1fs]\n",
+                   prover == 1 ? "black" : "white", win ? "forced win" : "non-loss", (unsigned long long)seed,
+                   (unsigned long long)st.states, 100.0 * st.states / nStates, (unsigned long long)nStates,
+                   (unsigned long long)st.proverNodes, prover == 1 ? "B" : "W", (unsigned long long)st.opponentNodes,
+                   prover == 1 ? "W" : "B", (unsigned long long)st.edges, (unsigned long long)st.terminalEdges,
+                   (unsigned long long)st.violations, passes,
+                   std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        return st;
     }
 };
