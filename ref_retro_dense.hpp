@@ -828,6 +828,20 @@ struct DenseRetro {
     //                      u64 nStates, u64 nKo, 16 bytes zero
     //   values: 2 bits per state, 4 per byte, state i in bits 2*(i%4).. of byte i/4:
     //           0 = draw, 1 = the player to move wins, 2 = the player to move loses.
+    // Tag of the state order ("dense symmetric", version 1): canonical boards by (canonical black
+    // mask, pext of white), 2 * board + player - 1 for no-ko states, then the ko tiers. Change it if
+    // the index layout ever changes, so old dumps can't be read against a new order by accident.
+    static constexpr const char *INDEX_TAG = "densesym1";
+    // Default dump file name with every compile-time parameter in it, e.g.
+    //   markov-5x5-komi0.5-benson1-densesym1-wdl2.bin
+    // (wdl2 = 2 bits per state: draw / mover wins / mover loses).
+    static std::string autoDumpName() {
+        char buf[128];
+        snprintf(buf, sizeof buf, "markov-%dx%d-komi%g-benson%d-%s-wdl2.bin", M, N, (double)Komi, (int)USE_BENSON,
+                 INDEX_TAG);
+        return buf;
+    }
+
     struct DumpHeader {
         char magic[8] = {'D', 'E', 'N', 'S', 'E', 'V', '1', 0};
         u32 m = M, n = N;
