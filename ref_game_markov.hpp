@@ -14,6 +14,11 @@
 //   - no ko, passer behind:         the game ends, scored as it stands.
 // So the game ends when the player to move is behind, there is no ko, and they
 // pass -- in particular when they have no other move.
+// With Benson, a pass checks adjudication FIRST (like every other move): an
+// adjudicated board ends with the adjudicated result, not the plain score.
+// (Adjudicated boards are never reached by play -- the move creating one ends
+// the game -- but the ordering makes the game consistent on every state: with
+// it, the Benson and no-Benson games give identical values everywhere.)
 //
 // Why this is the same game as RefGame (NPass = 3 with the koPassed bit), in
 // value: a pass-1 state after a ko-buffer pass behaves exactly like a pass-0
@@ -119,12 +124,12 @@ struct RefGameMarkov {
     // (illegal moves return before the player switches; the game may be perturbed by a suicide).
     PlayResult play(int2 p) {
         auto curLoss = player == 1 ? LOSS : WIN;
+        bool ends    = false; // a pass with no ko by the player who is behind (decided after Benson)
 
         if (p.m < 0 || p.m >= M || p.n < 0 || p.n >= N) {
-            bool ends = koP == NO_KO && !moverAhead();
-            player    = 3 - player;
-            koP       = NO_KO;
-            if (ends) return score();
+            ends   = koP == NO_KO && !moverAhead();
+            player = 3 - player;
+            koP    = NO_KO;
         } else if (b[p] || p == koP) {
             return curLoss; // occupied or ko point, game unperturbed
         } else if (USE_BENSON && (bensonWhite[p] || bensonBlack[p])) {
@@ -166,6 +171,7 @@ struct RefGameMarkov {
             if (bensonBlackCnt > Komi + (M * N - bensonBlackCnt)) return WIN;
             if (bensonWhiteCnt + Komi > (M * N - bensonWhiteCnt)) return LOSS;
         }
+        if (ends) return score();
         return OTHER;
     }
 

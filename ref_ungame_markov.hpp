@@ -16,8 +16,8 @@
 // only unreachable, predecessors.)
 //
 // Forward rules being inverted (q = player who moves, p = 3 - q):
-//   Pass: koP cleared, player switches. Ends the game (not an edge) iff there
-//     was no ko and q was behind.
+//   Pass: koP cleared, player switches. Ends the game (not an edge) iff the
+//     board is Benson-adjudicated, or there was no ko and q was behind.
 //   Stone at x: illegal on a stone, on koP, or (USE_BENSON) inside either
 //     Benson region of the previous board. Captures every adjacent p chain
 //     left without liberties; suicide is illegal. Sets koP = c iff exactly one

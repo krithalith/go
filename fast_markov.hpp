@@ -141,14 +141,17 @@ struct FastMarkov {
             bc = __builtin_popcount(bb), wc = __builtin_popcount(bw);
         }
 
-        // Pass: ends iff no ko and the passer is behind; otherwise Benson (board unchanged).
+        // Pass: Benson adjudication first (board unchanged), then it ends iff no ko and the passer
+        // is behind.
         {
             St c{s.b, s.w, -1, Q};
-            if (s.ko < 0 && (P == 1) != blackAhead(s.b, s.w)) {
+            int adj = adjudicate(bc, wc);
+            if (adj) {
+                if (!f(-1, adj > 0 ? WIN : LOSS, c)) return;
+            } else if (s.ko < 0 && (P == 1) != blackAhead(s.b, s.w)) {
                 if (!f(-1, blackAhead(s.b, s.w) ? WIN : LOSS, c)) return;
             } else {
-                int adj = adjudicate(bc, wc);
-                if (!f(-1, adj ? (adj > 0 ? WIN : LOSS) : OTHER, c)) return;
+                if (!f(-1, OTHER, c)) return;
             }
         }
 

@@ -568,18 +568,11 @@ struct DenseRetro {
 
     // Resolve / decrement the predecessors of a state resolved as `loss` (from its mover's view).
     u64 propagate(const St &s, bool loss, int nextPar) {
-        u64 ps[256];
-        int n = 0;
-        std::vector<u64> big;
-        Fast::unmoves(s, [&](const St &p, int) {
-            u64 k = indexOfSt(p);
-            if (n < 256) ps[n++] = k;
-            else big.push_back(k);
-        });
-        if (!big.empty()) { big.insert(big.end(), ps, ps + n); } // rare: very many predecessors
-        u64 *beg = big.empty() ? ps : big.data(), *end = big.empty() ? ps + n : big.data() + big.size();
-        std::sort(beg, end);
-        end = std::unique(beg, end);
+        thread_local std::vector<u64> ps; // reused: no allocation after warm-up
+        ps.clear();
+        Fast::unmoves(s, [&](const St &p, int) { ps.push_back(indexOfSt(p)); });
+        std::sort(ps.begin(), ps.end());
+        u64 *beg = ps.data(), *end = ps.data() + (std::unique(ps.begin(), ps.end()) - ps.begin());
         u64 resolved = 0;
         for (u64 *it = beg; it != end; ++it) {
             int old = update(*it, [&](int c) {
