@@ -386,7 +386,7 @@ struct DenseRetro {
     // All boards, in parallel over black masks. f(b, w, boardIdx, koIdx, nk, acc) with a per-thread
     // accumulator; returns the sum of the accumulators.
     struct Acc {
-        u64 a = 0, b = 0, c = 0, d = 0;
+        u64 a = 0, b = 0, c = 0, d = 0, e = 0, f = 0;
     };
     // With a label, prints progress every 10% (by boards).
     template <class F>
@@ -416,6 +416,8 @@ struct DenseRetro {
                 tot.b += loc.b;
                 tot.c += loc.c;
                 tot.d += loc.d;
+                tot.e += loc.e;
+                tot.f += loc.f;
             }
         }
         return tot;
@@ -975,10 +977,10 @@ struct DenseRetro {
             return ((player == 1) == isWin(c)) == (prover == 1) ? 1 : -1;
         };
         addToCert(rootIdx);
-        // acc: a = states expanded, b = states newly added, c = edges (d = ending edges), plus
-        // violations / node split via atomics below.
-        std::atomic<u64> violations{0}, proverNodes{0};
-        u64 states = 0, edges = 0, termEdges = 0;
+        // Per-thread counters: a = states expanded, b = states newly added, c = edges, d = edges
+        // ending the game, e = prover nodes, f = violations. (No shared atomics: 32 threads
+        // incrementing one counter billions of times serialize on its cache line.)
+        u64 states = 0, edges = 0, termEdges = 0, proverNodes = 0, violations = 0;
         int passes = 0;
         while (true) {
             passes++;
@@ -989,7 +991,7 @@ struct DenseRetro {
                     acc.a++;
                     St s{b, w, ko, player};
                     if (player == prover) {
-                        proverNodes++;
+                        acc.e++;
                         bool termWin = false, found = false;
                         u64 bestI = 0, nCand = 0, h = mix64(seed * 0x9e3779b97f4a7c15ULL ^ mix64(idx));
                         Fast::moves(s, [&](int, PlayResult r, const St &c) {
@@ -1006,18 +1008,18 @@ struct DenseRetro {
                         });
                         acc.c++;
                         if (termWin) { acc.d++; return; }
-                        if (!found) { violations++; return; }
+                        if (!found) { acc.f++; return; }
                         acc.b += addToCert(bestI);
                     } else {
                         Fast::moves(s, [&](int, PlayResult r, const St &c) {
                             acc.c++;
                             if (!r.isOther()) {
                                 acc.d++;
-                                if (r.isWin() != (prover == 1)) violations++; // opponent ends it in its favour
+                                if (r.isWin() != (prover == 1)) acc.f++; // opponent ends it in its favour
                                 return true;
                             }
                             u64 ci = indexOfSt(c);
-                            if (proverWins(c.player, ci) < (win ? 1 : 0)) violations++;
+                            if (proverWins(c.player, ci) < (win ? 1 : 0)) acc.f++;
                             acc.b += addToCert(ci);
                             return true;
                         });
@@ -1034,7 +1036,13 @@ struct DenseRetro {
                     for (int j = 0; j < nk; j++) expand(pl[j], cell[j], koIdx[j]);
                 }
             });
-            states += pass.a, edges += pass.c, termEdges += pass.d;
+            states += pass.a, edges += pass.c, termEdges += pass.d, proverNodes += pass.e, violations += pass.f;
+            if (verbose && nStates > 100000000) {
+                printf("    certificate walk %d: %llu expanded, %llu added, %llu states so far [%.0fs]\n", passes,
+                       (unsigned long long)pass.a, (unsigned long long)pass.b, (unsigned long long)states,
+                       std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+                fflush(stdout);
+            }
             if (pass.a == 0) break; // nothing left to expand (states added late in a walk wait for the next one)
         }
         // Restore the plain values.

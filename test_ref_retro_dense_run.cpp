@@ -25,6 +25,8 @@
 #endif
 
 int main(int argc, char **argv) {
+    // Line-buffered stdout, so progress shows up at once even when piped (e.g. into tee).
+    setvbuf(stdout, nullptr, _IOLBF, 0);
     using D = DenseRetro<RM, RN, KOMI>;
     const char *dumpPath = nullptr, *readPath = nullptr;
     // "auto", "dir/auto" or "dir/" -> the automatic name (in that directory).
