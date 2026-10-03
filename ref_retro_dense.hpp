@@ -880,15 +880,19 @@ struct DenseRetro {
         fclose(f);
         return true;
     }
-    // Build the index and load a dump (instead of solve()).
-    bool loadValues(const char *path) {
+    // Build the index and load a dump (instead of solve()). anyBenson: also accept a dump made
+    // with the other Benson setting (every state has the same value with and without Benson, and
+    // the state order does not depend on it; only the game ends earlier with Benson).
+    bool loadValues(const char *path, bool anyBenson = false) {
         if constexpr (USE_BENSON) Fast::bensonTable();
         buildIndex();
         FILE *f = fopen(path, "rb");
         if (!f) { perror(path); return false; }
         DumpHeader h, want;
         want.nBoards = nBoards, want.nStates = nStates, want.nKo = nKo;
-        if (fread(&h, sizeof h, 1, f) != 1 || memcmp(&h, &want, sizeof h) != 0) {
+        bool got = fread(&h, sizeof h, 1, f) == 1;
+        if (got && anyBenson) h.benson = want.benson;
+        if (!got || memcmp(&h, &want, sizeof h) != 0) {
             fprintf(stderr, "%s: header does not match this board / komi / Benson setting\n", path);
             fclose(f);
             return false;
@@ -1069,6 +1073,310 @@ struct DenseRetro {
                    prover == 1 ? "W" : "B", (unsigned long long)st.edges, (unsigned long long)st.terminalEdges,
                    (unsigned long long)st.violations, passes,
                    std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        return st;
+    }
+
+    // -------------------------------
+    //       SMALL CERTIFICATE
+    // -------------------------------
+
+    // The state after a sequence of moves from the empty board (-1 = pass, else a cell).
+    bool stateAfter(const std::vector<int> &mvs, St &out) const {
+        St s{0, 0, -1, 1};
+        for (int want : mvs) {
+            bool ok = false;
+            St next;
+            Fast::moves(s, [&](int mv, PlayResult r, const St &c) {
+                if (mv != want) return true;
+                ok = r.isOther(), next = c;
+                return false;
+            });
+            if (!ok) return false; // illegal, or the move ends the game
+            s = next;
+        }
+        out = s;
+        return true;
+    }
+
+    struct SmallCert {
+        int prover = 0; // 1 = black, 2 = white
+        // The certificate: one move at every prover node, all moves at opponent nodes.
+        u64 states = 0, proverNodes = 0, opponentNodes = 0, edges = 0, terminalEdges = 0;
+        // The search that found it: states proven on the way (the certificate is a subset),
+        // dead ends (positions given up because every line ran into a repetition), deepest line.
+        u64 searched = 0, deadEnds = 0, maxDepth = 0;
+        bool ok = false, capped = false;
+        int restarts    = 0; // with a depth limit: times it had to be raised
+        size_t depthCap = 0; // the final limit
+    };
+    // Test hook for heuristic 3: distance to the end of every state (small boards only).
+    std::vector<uint16_t> certDist;
+
+    // A small certificate (a PROOF, free of cycles) for the winner of `start`: a depth-first proof
+    // search guided by the values, so its cost is proportional to what it visits and not to the
+    // state space. ONE move at every prover node, ALL moves at opponent nodes, symmetric positions
+    // merged. A position already proven is never searched again, which is what keeps the result
+    // small: later lines run into the earlier ones. At a prover node:
+    //   - an immediate winning ending is taken,
+    //   - else a move to an already proven position,
+    //   - else the winning moves are tried in the order of `heuristic` until one is proven:
+    //       0  random,
+    //       1  fewest opponent replies,
+    //       2  fewest new positions: 1 + the opponent's replies that are not proven yet,
+    //       3  (test) smallest distance to the end, from certDist.
+    //     Ties by a hash of (seed, state).
+    // Positions on the current line count as failures (returning to one is a repetition, i.e. a
+    // draw), so a move can fail here although it wins by value; then the next one is tried, and a
+    // node whose moves all fail is given up and forgotten (it may be proven later on another
+    // line). The value guarantees that the start itself cannot fail.
+    // Marks live in the value array (WIN_AT / LOSS_AT (0) = on the current line, (1) = proven) and
+    // are restored at the end; the kept move of every proven prover node is in a hash table
+    // (8-16 bytes per node), from which the final certificate is read off from the start.
+    // depthCap > 0: lines longer than that count as failures too, which keeps the proof shallow
+    // (deep lines are what makes a certificate big). If the start cannot be proven that way, the
+    // limit is raised by a quarter and the search goes on with everything proven so far.
+    // Single-threaded. Stops when more than maxStates states have been proven.
+    // out (optional): the certificate's states with the kept move of every prover node.
+    struct CertNode {
+        St s;
+        int mv; // prover node: kept cell, -1 = pass, -2 = some move ends the game as a win; opponent node: -3
+    };
+    SmallCert smallCertificate(const St &start, int heuristic = 2, u64 seed = 1, u64 maxStates = 2000000000ULL,
+                               std::vector<CertNode> *out = nullptr, size_t depthCap = 0) {
+        SmallCert st;
+        auto t0      = std::chrono::steady_clock::now();
+        auto secs    = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
+        u64 startIdx = indexOfSt(start);
+        int sc       = get(startIdx);
+        if (pending(sc)) {
+            if (verbose) printf("  small certificate: the start position is a draw\n");
+            return st;
+        }
+        const int prover = isWin(sc) ? start.player : 3 - start.player;
+        st.prover        = prover;
+        auto onLine     = [](int c) { return c == WIN_AT(0) || c == LOSS_AT(0); };
+        auto proven     = [](int c) { return c == WIN_AT(1) || c == LOSS_AT(1); };
+        auto setLine    = [&](u64 i) { update(i, [](int c) { return c == WIN_DONE ? WIN_AT(0) : c == LOSS_DONE ? LOSS_AT(0) : -1; }); };
+        auto setProven  = [&](u64 i) { update(i, [](int c) { return isWin(c) ? WIN_AT(1) : isLoss(c) ? LOSS_AT(1) : -1; }); };
+        auto clear      = [&](u64 i) { update(i, [](int c) { return isWin(c) ? WIN_DONE : isLoss(c) ? LOSS_DONE : -1; }); };
+        auto proverWins = [&](int player, u64 i) {
+            int c = get(i);
+            return !pending(c) && ((player == prover) == isWin(c));
+        };
+        // Kept moves: open addressing, entry = (state index + 1) << 7 | (move + 2). Prover nodes
+        // that win by an ending have no entry.
+        std::vector<u64> tab(1 << 12, 0);
+        u64 tabN = 0;
+        auto slotOf = [&](u64 key) {
+            u64 mask = tab.size() - 1, p = mix64(key) & mask;
+            while (tab[p] && (tab[p] >> 7) != key) p = (p + 1) & mask;
+            return p;
+        };
+        auto keep = [&](u64 idx, int mv) {
+            if (2 * (tabN + 1) > tab.size()) {
+                std::vector<u64> old(tab.size() * 2, 0);
+                old.swap(tab);
+                for (u64 e : old)
+                    if (e) tab[slotOf(e >> 7)] = e;
+            }
+            tab[slotOf(idx + 1)] = ((idx + 1) << 7) | (u64)(mv + 2);
+            tabN++;
+        };
+        struct Kid {
+            St c;
+            u64 ci, cost, tie;
+            int mv;
+        };
+        struct Frame {
+            St s;
+            u64 idx;
+            int n = 0, next = 0;
+            Kid kids[C + 1];
+        };
+        std::vector<Frame> stk;
+        u64 searched = 0, deadEnds = 0, maxDepth = 0;
+        enum { NONE, PROVEN, FAILED, PUSHED };
+        // Start on a state that is neither proven nor on the line.
+        // (States are searched in their canonical orientation, so that a kept move means the same
+        // cell whenever the state is met again.)
+        auto enter = [&](const St &given, u64 idx) -> int {
+            if (depthCap && stk.size() >= depthCap) return FAILED;
+            Frame f;
+            const St s = canonSt(given);
+            f.s = s, f.idx = idx;
+            if (s.player == prover) {
+                bool done = false, term = false;
+                int keepMv = 0;
+                u64 h = mix64(seed * 0x9e3779b97f4a7c15ULL ^ mix64(idx));
+                Fast::moves(s, [&](int mv, PlayResult r, const St &c) {
+                    if (!r.isOther()) {
+                        if (r.isWin() == (prover == 1)) done = term = true;
+                        return !done;
+                    }
+                    u64 ci = indexOfSt(c);
+                    if (!proverWins(c.player, ci)) return true;
+                    int code = get(ci);
+                    if (onLine(code)) return true;
+                    if (proven(code)) { done = true, keepMv = mv; return false; }
+                    u64 cost = heuristic == 2 ? 1 : heuristic == 3 ? certDist[ci] : 0;
+                    bool hopeless = false;
+                    if (heuristic == 1 || heuristic == 2)
+                        Fast::moves(c, [&](int, PlayResult r2, const St &g) {
+                            if (!r2.isOther()) return true;
+                            int gc = heuristic == 2 ? get(indexOfSt(g)) : 0;
+                            if (heuristic == 2 && onLine(gc)) { hopeless = true; return false; }
+                            if (heuristic == 1 || !proven(gc)) cost++;
+                            return true;
+                        });
+                    if (!hopeless) f.kids[f.n++] = Kid{c, ci, cost, mix64(h + (u64)(mv + 2)), mv};
+                    return true;
+                });
+                if (done) {
+                    setProven(idx), searched++;
+                    if (!term) keep(idx, keepMv);
+                    return PROVEN;
+                }
+                if (!f.n) return FAILED;
+                for (int i = 1; i < f.n; i++) { // insertion sort by (cost, tie)
+                    Kid k = f.kids[i];
+                    int j = i;
+                    for (; j > 0 && (f.kids[j - 1].cost != k.cost ? f.kids[j - 1].cost > k.cost : f.kids[j - 1].tie > k.tie); j--)
+                        f.kids[j] = f.kids[j - 1];
+                    f.kids[j] = k;
+                }
+            } else {
+                bool bad = false;
+                Fast::moves(s, [&](int mv, PlayResult r, const St &c) {
+                    if (!r.isOther()) return true;
+                    u64 ci   = indexOfSt(c);
+                    int code = get(ci);
+                    if (onLine(code)) { bad = true; return false; }
+                    if (!proven(code)) f.kids[f.n++] = Kid{c, ci, 0, 0, mv};
+                    return true;
+                });
+                if (bad) return FAILED;
+                if (!f.n) { setProven(idx), searched++; return PROVEN; }
+            }
+            setLine(idx);
+            stk.push_back(f);
+            maxDepth = std::max<u64>(maxDepth, stk.size());
+            return PUSHED;
+        };
+
+        int last = enter(start, startIdx);
+        bool rootOk = last == PROVEN;
+        double lastPrint = 0;
+        u64 steps = 0;
+        auto search = [&] {
+            while (!stk.empty()) {
+                if ((++steps & 0xFFFFF) == 0) {
+                    if (searched > maxStates) { st.capped = true; break; }
+                    if (verbose && secs() - lastPrint > 30) {
+                        lastPrint = secs();
+                        printf("    small certificate: %llu states proven, %llu dead ends, depth %zu (max %llu) [%.0fs]\n",
+                               (unsigned long long)searched, (unsigned long long)deadEnds, stk.size(),
+                               (unsigned long long)maxDepth, secs());
+                    }
+                }
+                Frame &f       = stk.back();
+                bool isProver  = f.s.player == prover;
+                bool succeeded = isProver ? last == PROVEN : (last != FAILED && f.next == f.n);
+                bool failed    = isProver ? (last != PROVEN && f.next == f.n) : last == FAILED;
+                if (succeeded || failed) {
+                    if (succeeded) {
+                        setProven(f.idx), searched++;
+                        if (isProver) keep(f.idx, f.kids[f.next - 1].mv);
+                    } else clear(f.idx), deadEnds++;
+                    rootOk = succeeded;
+                    stk.pop_back();
+                    last = succeeded ? PROVEN : FAILED;
+                    continue;
+                }
+                Kid kid = f.kids[f.next++]; // (f is dead after enter())
+                if (proven(get(kid.ci))) { last = PROVEN; continue; }
+                int r = enter(kid.c, kid.ci);
+                if (r == FAILED) deadEnds++;
+                last = r == PUSHED ? NONE : r;
+            }
+        };
+        search();
+        while (!rootOk && !st.capped && depthCap) { // too shallow: go deeper, keeping what is proven
+            depthCap += depthCap / 4 + 1;
+            st.restarts++;
+            last   = enter(start, startIdx);
+            rootOk = last == PROVEN;
+            search();
+        }
+        double tSearch = secs();
+        st.searched = searched, st.deadEnds = deadEnds, st.maxDepth = maxDepth;
+        st.ok = rootOk && !st.capped;
+        st.depthCap = depthCap;
+
+        // Read the certificate off from the start: visited = back to the (0) mark.
+        if (st.ok) {
+            std::vector<St> todo{start};
+            auto visit = [&](const St &c) {
+                bool fresh = false;
+                update(indexOfSt(c), [&](int code) {
+                    fresh = code == WIN_AT(1) || code == LOSS_AT(1);
+                    return code == WIN_AT(1) ? WIN_AT(0) : code == LOSS_AT(1) ? LOSS_AT(0) : -1;
+                });
+                if (fresh) todo.push_back(c);
+            };
+            update(startIdx, [](int c) { return c == WIN_AT(1) ? WIN_AT(0) : c == LOSS_AT(1) ? LOSS_AT(0) : -1; });
+            while (!todo.empty()) {
+                St s = canonSt(todo.back());
+                todo.pop_back();
+                st.states++;
+                if (s.player == prover) {
+                    st.proverNodes++, st.edges++;
+                    u64 e = tab[slotOf(indexOfSt(s) + 1)];
+                    if (out) out->push_back({s, e ? (int)(e & 127) - 2 : -2});
+                    if (!e) { st.terminalEdges++; continue; }
+                    int want = (int)(e & 127) - 2;
+                    Fast::moves(s, [&](int mv, PlayResult, const St &c) {
+                        if (mv != want) return true;
+                        visit(c);
+                        return false;
+                    });
+                } else {
+                    if (out) out->push_back({s, -3});
+                    Fast::moves(s, [&](int, PlayResult r, const St &c) {
+                        st.edges++;
+                        if (!r.isOther()) st.terminalEdges++;
+                        else visit(c);
+                        return true;
+                    });
+                }
+            }
+            st.opponentNodes = st.states - st.proverNodes;
+        }
+        // Restore the plain values.
+        DENSE_PRAGMA(omp parallel for schedule(static))
+        for (long long i = 0; i < (long long)nStates; i++) {
+            int c = get(i);
+            if (c == WIN_AT(0) || c == WIN_AT(1)) put(i, WIN_DONE);
+            else if (c == LOSS_AT(0) || c == LOSS_AT(1)) put(i, LOSS_DONE);
+        }
+        if (verbose) {
+            static const char *hn[] = {"random", "fewest replies", "fewest new states", "shortest distance"};
+            if (st.ok)
+                printf("  small certificate (%s wins, %s, seed %llu): %llu states (%.6f%% of %llu) = %llu %s-to-move"
+                       " + %llu %s-to-move, %llu edges (%llu ending the game)\n",
+                       prover == 1 ? "black" : "white", hn[heuristic & 3], (unsigned long long)seed,
+                       (unsigned long long)st.states, 100.0 * st.states / nStates, (unsigned long long)nStates,
+                       (unsigned long long)st.proverNodes, prover == 1 ? "B" : "W",
+                       (unsigned long long)st.opponentNodes, prover == 1 ? "W" : "B", (unsigned long long)st.edges,
+                       (unsigned long long)st.terminalEdges);
+            else
+                printf("  small certificate (%s wins, %s, seed %llu): %s\n", prover == 1 ? "black" : "white",
+                       hn[heuristic & 3], (unsigned long long)seed,
+                       st.capped ? "stopped at the state limit" : "FAILED (should not happen)");
+            printf("    search: %llu states proven, %llu dead ends, deepest line %llu", (unsigned long long)st.searched,
+                   (unsigned long long)st.deadEnds, (unsigned long long)st.maxDepth);
+            if (st.depthCap) printf(" (limit %zu, %d restarts)", st.depthCap, st.restarts);
+            printf(" [%.1fs + %.1fs]\n", tSearch, secs() - tSearch);
+        }
         return st;
     }
 };

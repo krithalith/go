@@ -1,6 +1,7 @@
 #include "ref_retro_dense.hpp"
 #include "ref_retro_markov.hpp"
 #include <unordered_set>
+#include <unordered_map>
 #include <unistd.h>
 
 // ---------------------------------------------------------------------------
@@ -15,6 +16,10 @@
 //  3. Colour counts add up; dump / load round trip is exact.
 //  4. Random certificate: no violations, the value array is unchanged
 //     afterwards, and the size does not depend on the thread count.
+//  5. Small certificate (depth-first proof search), checked with RefGameMarkov:
+//     the kept move of every prover node and every opponent move stay inside
+//     the certificate or end the game as a prover win, the certificate is
+//     free of cycles (provable from the endings upwards), values unchanged.
 // Build default (Benson on) and with -DREF_USE_BENSON=false; -DDENSE_TEST_4X4 adds 4x4.
 // ---------------------------------------------------------------------------
 
@@ -142,6 +147,64 @@ static void run(u64 koStatsUnique) {
              (unsigned long long)changed);
     check(what, r1.violations == 0 && r1.states == r2.states && r1.edges == r2.edges && changed == 0 &&
                     (r1.winMode || d.rootValue().isDraw()));
+
+    // 5. Small certificate from the empty board (from the first decided position after one move
+    //    when the empty board is a draw), for every move order and with a depth limit.
+    using F = FastMarkov<M, N, K>;
+    using G = RefGameMarkov<M, N, K>;
+    typename D::St start{0, 0, -1, 1};
+    bool haveStart = !d.rootValue().isDraw();
+    for (int mv = -1; mv < C && !haveStart; mv++)
+        if (d.stateAfter({mv}, start)) haveStart = !D::pending(d.get(d.indexOfSt(start)));
+    for (int h = 0; h <= 3 && haveStart; h++) { // 3: order 2 with a depth limit that has to be raised
+        std::vector<typename D::CertNode> nodes;
+        auto sc = d.smallCertificate(start, h == 3 ? 2 : h, 5, ~0ULL, &nodes, h == 3 ? 2 : 0);
+        std::unordered_map<u64, size_t> pos; // state index -> node
+        for (size_t i = 0; i < nodes.size(); i++) pos[d.indexOfSt(nodes[i].s)] = i;
+        // Per node: the nodes it rests on; open = a move leaves the certificate or loses.
+        u64 open = 0, wrongSide = 0;
+        std::vector<std::vector<size_t>> need(nodes.size());
+        for (size_t i = 0; i < nodes.size(); i++) {
+            G g          = G::fromRaw(F::toRaw(nodes[i].s));
+            bool prover  = g.player == sc.prover, endsWon = false;
+            wrongSide   += prover != (nodes[i].mv != -3);
+            for (int mv = -1; mv < C; mv++) {
+                if (prover && nodes[i].mv != -2 && mv != nodes[i].mv) continue;
+                G c          = g;
+                PlayResult r = c.play(mv < 0 ? PASS : int2{mv / N, mv % N});
+                if (c.player == g.player) { open += prover && nodes[i].mv != -2; continue; } // illegal
+                if (!r.isOther()) {
+                    bool won = r.isWin() == (sc.prover == 1);
+                    if (prover) endsWon |= won;
+                    else open += !won;
+                    continue;
+                }
+                if (prover && nodes[i].mv == -2) continue;
+                auto it = pos.find(d.indexOf(c.raw()));
+                if (it == pos.end()) open++;
+                else need[i].push_back(it->second);
+            }
+            if (prover && nodes[i].mv == -2) open += !endsWon;
+        }
+        std::vector<char> proved(nodes.size(), 0);
+        u64 nProved = 0;
+        for (bool again = true; again;) {
+            again = false;
+            for (size_t i = nodes.size(); i-- > 0;) {
+                if (proved[i]) continue;
+                bool all = true;
+                for (size_t j : need[i]) all = all && proved[j];
+                if (all) proved[i] = 1, nProved++, again = true;
+            }
+        }
+        changed = 0;
+        for (u64 i = 0; i < d.nStates; i++) changed += before[i] != (D::pending(d.get(i)) ? 0 : D::isWin(d.get(i)) ? 1 : 2);
+        snprintf(what, sizeof(what), "small certificate (order %d%s): %llu states, %llu open moves, %llu on a cycle, "
+                 "%llu values changed", h == 3 ? 2 : h, h == 3 ? ", depth limit" : "", (unsigned long long)sc.states, (unsigned long long)open,
+                 (unsigned long long)(nodes.size() - nProved), (unsigned long long)changed);
+        check(what, sc.ok && nodes.size() == sc.states && pos.size() == nodes.size() && open == 0 && wrongSide == 0 &&
+                        nProved == nodes.size() && changed == 0 && sc.states <= sc.searched);
+    }
     printf("    (%d levels, %llu canonical states)\n", d.levels, (unsigned long long)d.nStates);
 }
 
