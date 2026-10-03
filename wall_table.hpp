@@ -41,6 +41,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <algorithm>
 #include <vector>
 #include <immintrin.h>
@@ -48,7 +49,7 @@
 #include <omp.h>
 #endif
 
-template <int M_, int N_, int BITS_ = 8>
+template <int M_, int N_, int BITS_ = 6>
 struct WallTable {
     using u64 = unsigned long long;
     using u32 = uint32_t;
@@ -383,10 +384,12 @@ struct WallTable {
     }
     std::vector<u64> dirty;
 
-    // Default: a threshold between every two integers, level = margin + C.
+    // Default: a threshold between every two possible margins, level = margin + C. The margin
+    // lies between -C (white owns everything) and MAXMARGIN (black owns the whole region).
+    static constexpr int MAXMARGIN = 2 * RC - C;
     void setExactThresholds() {
         thresholds.clear();
-        for (int m = -C; m < C; m++) thresholds.push_back(m + 0.5f);
+        for (int m = -C; m < MAXMARGIN; m++) thresholds.push_back(m + 0.5f);
     }
     int level(int marginValue) const {
         int v = 0;
@@ -397,6 +400,10 @@ struct WallTable {
     bool exceeds(int lvl, float komi) const {
         for (int j = 0; j < (int)thresholds.size(); j++)
             if (thresholds[j] == komi) return lvl > j;
+        if (thresholds.size() == (size_t)(MAXMARGIN + C)) { // exact table: outside the range of margins
+            if (komi > MAXMARGIN) return false;
+            if (komi < -C) return true;
+        }
         fprintf(stderr, "WallTable: komi %.1f is not a threshold of this table\n", komi);
         std::abort();
     }
@@ -454,21 +461,32 @@ struct WallTable {
     };
     // rising = true: the lower table (from the bottom level up). false: the upper table.
     // useDirty = false: plain sweeps over all states until nothing changes (for comparison).
-    SolveStats solve(bool rising = true, bool useDirty = true) {
+    // resume: keep the loaded values (an unfinished table from a checkpoint) and go on from there;
+    // every state is evaluated again once. Any snapshot of a rising solve is a valid start.
+    // checkpointPath / checkpointEvery: dump the values after every so many sweeps.
+    const char *checkpointPath = nullptr;
+    int checkpointEvery        = 0;
+    SolveStats solve(bool rising = true, bool useDirty = true, bool resume = false) {
         if (thresholds.empty()) setExactThresholds();
         top = (int)thresholds.size();
         if (top > (int)VMASK) { fprintf(stderr, "WallTable: %d thresholds do not fit %d bits\n", top, BITS); std::abort(); }
         if (!nStates) buildIndex();
+        if (verbose)
+            printf("  memory: values %.1f GB (%d bits per state, %d per word), dirty bits %.1f GB\n",
+                   (nStates / PER + 1) * 8 / 1e9, BITS, PER, (nStates / 64 + 1) * 8 / 1e9);
         auto t0   = std::chrono::steady_clock::now();
         auto secs = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
         u64 init = 0;
         for (int j = 0; j < PER; j++) init |= (u64)(rising ? 0 : top) << (BITS * j);
-        val.assign(nStates / PER + 1, init);
+        if (!resume) val.assign(nStates / PER + 1, init);
         dirty.assign(nStates / 64 + 1, ~0ULL);
         SolveStats st;
         while (true) {
             u64 ev = 0, ch = 0, mk = 0, lk = 0;
             const long long nb = 1LL << RC;
+            std::atomic<u64> slotsDone{0};
+            const u64 slotsAll = offset[nb], step = slotsAll / 20 + 1;
+            const bool progress = verbose && nStates > 1000000000ULL;
 #pragma omp parallel for schedule(dynamic, 64) reduction(+ : ev, ch, mk, lk)
             for (long long bl = 0; bl < nb; bl++) {
                 u32 b = (u32)bl;
@@ -508,12 +526,22 @@ struct WallTable {
                     }
                     bi++;
                 }
+                if (progress) {
+                    u64 before = slotsDone.fetch_add(cnt);
+                    if (before / step != (before + cnt) / step)
+#pragma omp critical(wallprogress)
+                        printf("    sweep %d: %3.0f%% [%.0fs]\n", st.sweeps + 1, 100.0 * (before + cnt) / slotsAll, secs());
+                }
             }
             st.sweeps++, st.evaluated += ev, st.changed += ch, st.marks += mk, st.lookups += lk;
             if (verbose)
                 printf("  sweep %d: %llu evaluated (%.2f%%), %llu changed, %llu marks, %.1f lookups per evaluation [%.1fs]\n",
                        st.sweeps, ev, 100.0 * ev / nStates, ch, mk, ev ? (double)lk / ev : 0.0, secs());
             if (useDirty ? ev == 0 : ch == 0) break;
+            if (checkpointPath && checkpointEvery > 0 && st.sweeps % checkpointEvery == 0) {
+                bool ok = dump(checkpointPath);
+                if (verbose) printf("  checkpoint %s %s [%.1fs]\n", checkpointPath, ok ? "written" : "FAILED", secs());
+            }
         }
         st.seconds = secs();
         if (verbose)
@@ -524,7 +552,14 @@ struct WallTable {
     }
     std::vector<u64> histogram() const {
         std::vector<u64> h(top + 1, 0);
-        for (u64 i = 0; i < nStates; i++) h[get(i)]++;
+#pragma omp parallel
+        {
+            std::vector<u64> loc(top + 1, 0);
+#pragma omp for schedule(static) nowait
+            for (long long i = 0; i < (long long)nStates; i++) loc[get(i)]++;
+#pragma omp critical
+            for (int v = 0; v <= top; v++) h[v] += loc[v];
+        }
         return h;
     }
 
@@ -539,6 +574,22 @@ struct WallTable {
                   fwrite(thresholds.data(), sizeof(float), thresholds.size(), f) == thresholds.size() &&
                   fwrite(val.data(), 8, val.size(), f) == val.size();
         if (!ok) perror(path);
+        fclose(f);
+        return ok;
+    }
+    // Build the index and read a dump (instead of solve()).
+    bool load(const char *path) {
+        if (!nStates) buildIndex();
+        FILE *f = fopen(path, "rb");
+        if (!f) { perror(path); return false; }
+        struct { char magic[8]; u32 m, n, bits, nt; u64 nb, ns, nk, pad[2]; } h;
+        bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "WALLTAB1", 8) && h.m == (u32)M && h.n == (u32)N &&
+                  h.bits == (u32)BITS && h.nb == nBoards && h.ns == nStates && h.nk == nKo && h.nt <= VMASK;
+        if (ok) {
+            thresholds.resize(h.nt), val.resize(nStates / PER + 1), top = (int)h.nt;
+            ok = fread(thresholds.data(), sizeof(float), h.nt, f) == h.nt && fread(val.data(), 8, val.size(), f) == val.size();
+        }
+        if (!ok) fprintf(stderr, "%s: not a table for this board / bit width, or truncated\n", path);
         fclose(f);
         return ok;
     }
