@@ -8,9 +8,26 @@
 //   -l        with each example, a line of best play for both sides (passes preferred on ties)
 //   -s        the empty region and every placement of one or two black stones (no white): the
 //             margin with white to move and with black to move
+//   -p STONES black stones of a position to play out, e.g. -p "b4 e4" (columns a.., rows from the
+//             bottom of the whole board, so the region is rows 3..)
+//   -w STONES white stones of that position (besides the wall)
+//   -b        black is to move in that position (default: white)
+//   -v K      K random variations of best play from it (default 5): every move keeps the value;
+//             white picks at random among its best moves, black passes when that keeps the value
+//             and else picks at random among its best moves that do not repeat a position
+//   -x SEED   seed for the variations (default 1)
+//   -t        print the board after every move of a variation
+//   -D        the dump is a life-depth table (wall_table -L -d): -p / -w then print principal
+//             lines by depth. White plays the move that delays black's life longest, black the
+//             move that lives fastest; ties at random (-x). A black move marked ! is the only
+//             move that lives, (k/n) = k of black's n legal moves live. Each line also shows the
+//             position after white's first move as a "black to play and live" problem.
+//             With a pass-depth table (wall_table -P -d) the lines stop where black can first
+//             pass and live, and the depth counts white's stones up to there.
 // Boards: X black, O white (the wall is the two bottom rows), . empty, * the ko point.
 #include "wall_table.hpp"
 #include <string>
+#include <array>
 
 #ifndef RM
 #define RM 6
@@ -79,17 +96,190 @@ static void printLine(u64 b, u64 wf, int ko, int player) {
     printBoard(b, wf, -1);
 }
 
+static u64 rng(u64 &s) {
+    s += 0x9e3779b97f4a7c15ULL;
+    u64 z = s;
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL, z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+    return z ^ (z >> 31);
+}
+// One random variation of best play. Returns false if it did not finish.
+static bool variation(u64 b, u64 wf, int ko, int player, u64 seed, bool trace) {
+    struct Opt { u64 b, wf; int ko; std::string name; };
+    std::vector<std::array<u64, 3>> seen; // (b, wf, ko * 2 + player)
+    auto visited = [&](u64 nb, u64 nw, int nko, int pl) {
+        for (auto &e : seen)
+            if (e[0] == nb && e[1] == nw && e[2] == (u64)((nko + 1) * 2 + pl)) return true;
+        return false;
+    };
+    const int start = player == 2 ? t.W(b, wf, ko) : t.blackToMove(b, wf, ko);
+    printf("   ");
+    for (int ply = 0; ply < 300; ply++) {
+        seen.push_back({b, wf, (u64)((ko + 1) * 2 + player)});
+        int lvS = t.level(T::margin(b, wf));
+        std::vector<Opt> opts;
+        bool passOk = false;
+        if (player == 2) {
+            int v = t.W(b, wf, ko), bv = t.blackToMove(b, wf, -1);
+            passOk = (ko < 0 ? std::max(lvS, bv) : bv) == v;
+            T::stoneMoves(wf, b, ko, [&](u64 w2, u64 b2, int ko2) {
+                if (t.blackToMove(b2, w2, ko2) == v) opts.push_back({b2, w2, ko2, cell(wf, w2)});
+                return true;
+            });
+            // White passes only when it has no stone move that is as good.
+            if (opts.empty()) {
+                if (!passOk) { printf(" ?\n"); return false; }
+                printf(" W pass");
+                if (ko < 0 && lvS >= v) {
+                    printf("\n    over: margin %+d on the board (value of the start: %+d)\n", T::margin(b, wf), start - T::C);
+                    printBoard(b, wf, -1);
+                    return true;
+                }
+                ko = -1, player = 1;
+                continue;
+            }
+            Opt &o = opts[rng(seed) % opts.size()];
+            printf(" W %s", o.name.c_str());
+            b = o.b, wf = o.wf, ko = o.ko, player = 1;
+        } else {
+            int v = t.blackToMove(b, wf, ko), wv = t.W(b, wf, -1);
+            passOk = (ko < 0 ? std::min(lvS, wv) : wv) == v;
+            if (passOk && !visited(b, wf, -1, 2)) {
+                printf(" B pass");
+                ko = -1, player = 2;
+                continue;
+            }
+            T::stoneMoves(b, wf, ko, [&](u64 b2, u64 w2, int ko2) {
+                if (t.W(b2, w2, ko2) == v && !visited(b2, w2, ko2, 2)) opts.push_back({b2, w2, ko2, cell(b, b2)});
+                return true;
+            });
+            if (opts.empty()) { printf(" (black has no best move left that avoids a repetition)\n"); return false; }
+            Opt &o = opts[rng(seed) % opts.size()];
+            printf(" B %s", o.name.c_str());
+            b = o.b, wf = o.wf, ko = o.ko, player = 2;
+        }
+        if (trace) {
+            printf("\n");
+            printBoard(b, wf, ko);
+            printf("   ");
+        }
+    }
+    printf(" (not finished after 300 moves)\n");
+    return false;
+}
+// ---- life-depth tables: t.W() is the round in which black's life is established (0 = dead) ----
+struct BlackOpt { u64 b, wf; int ko, round; std::string name; };
+// Black's living options from a black-to-move position; nLegal = its legal moves including the pass.
+static std::vector<BlackOpt> blackOptions(u64 b, u64 wf, int ko, int &nLegal) {
+    std::vector<BlackOpt> v;
+    nLegal = 1;
+    int r = t.W(b, wf, -1);
+    if (r > 0 && (ko >= 0 || T::margin(b, wf) > -T::C)) v.push_back({b, wf, -1, r, "pass"});
+    T::stoneMoves(b, wf, ko, [&](u64 b2, u64 w2, int ko2) {
+        nLegal++;
+        int r2 = t.W(b2, w2, ko2);
+        if (r2 > 0) v.push_back({b2, w2, ko2, r2, cell(b, b2)});
+        return true;
+    });
+    return v;
+}
+static bool passMode = false; // pass-depth table: a living pass ends the problem
+static bool settled(const std::vector<BlackOpt> &opts) { return passMode && !opts.empty() && opts[0].name == "pass"; }
+static int blackDepth(u64 b, u64 wf, int ko) { // the round black can reach at best; 0 = black dies (or is settled)
+    int n, best = 0;
+    auto opts = blackOptions(b, wf, ko, n);
+    if (settled(opts)) return 0;
+    for (auto &o : opts)
+        if (!best || o.round < best) best = o.round;
+    return best;
+}
+static void lifeLine(u64 b, u64 wf, int ko, int player, u64 seed) {
+    bool problemShown = player == 1;
+    if (player == 2 && t.W(b, wf, ko) == 0) { printf("    black is dead here with white to move\n"); return; }
+    printf("   ");
+    for (int ply = 0; ply < 200; ply++) {
+        if (player == 2) {
+            // White: the stone after which black needs longest; the pass only if there is no stone.
+            struct WOpt { u64 b, wf; int ko, depth; std::string name; };
+            std::vector<WOpt> opts;
+            int worst = -1;
+            T::stoneMoves(wf, b, ko, [&](u64 w2, u64 b2, int ko2) {
+                int d = blackDepth(b2, w2, ko2);
+                if (d > worst) worst = d, opts.clear();
+                if (d == worst) opts.push_back({b2, w2, ko2, d, cell(wf, w2)});
+                return true;
+            });
+            if (opts.empty()) {
+                printf(" W pass: black lives\n");
+                printBoard(b, wf, -1);
+                return;
+            }
+            WOpt &o = opts[rng(seed) % opts.size()];
+            printf(" W %s", o.name.c_str());
+            b = o.b, wf = o.wf, ko = o.ko, player = 1;
+            if (!problemShown) {
+                problemShown = true;
+                int n;
+                auto bo = blackOptions(b, wf, ko, n);
+                if (!settled(bo)) {
+                    printf("\n    black to play and live (%zu of %d moves live, %d more white %s at best play):\n", bo.size(), n,
+                           o.depth, passMode ? "stones until black can pass" : "moves");
+                    printBoard(b, wf, ko);
+                    printf("   ");
+                }
+            }
+        } else {
+            int n;
+            auto bo = blackOptions(b, wf, ko, n);
+            if (bo.empty()) { printf(" (black is dead)\n"); return; }
+            if (settled(bo)) {
+                printf(" B can pass: black lives\n");
+                printBoard(b, wf, ko);
+                return;
+            }
+            int best = bo[0].round;
+            for (auto &o : bo) best = std::min(best, o.round);
+            std::vector<BlackOpt> pick;
+            for (auto &o : bo)
+                if (o.round == best) pick.push_back(o);
+            BlackOpt &o = pick[rng(seed) % pick.size()];
+            if (bo.size() == 1) printf(" B %s!", o.name.c_str());
+            else printf(" B %s(%zu/%d)", o.name.c_str(), bo.size(), n);
+            b = o.b, wf = o.wf, ko = o.ko, player = 2;
+        }
+    }
+    printf(" (not finished)\n");
+}
+
+static bool parseStones(const char *text, u64 &mask) {
+    std::string s = text;
+    for (char *tok = strtok(s.data(), " ,"); tok; tok = strtok(nullptr, " ,")) {
+        int col = tok[0] - 'a', row = RM - atoi(tok + 1);
+        if (col < 0 || col >= RN || row < 0 || row >= RM - 2) { fprintf(stderr, "bad stone '%s' (outside the region)\n", tok); return false; }
+        mask |= 1ULL << (row * RN + col);
+    }
+    return true;
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, nullptr, _IOLBF, 0);
     const char *path = nullptr;
     std::vector<int> margins;
     int perMargin = 6;
-    bool lines = false, small = false;
+    bool lines = false, small = false, havePos = false, blackMoves = false, trace = false, lifeTable = false;
+    u64 posB = 0, posW = 0, seed = 1;
+    int nVar = 5;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-r") && i + 1 < argc) path = argv[++i];
         else if (!strcmp(argv[i], "-n") && i + 1 < argc) perMargin = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-l")) lines = true;
         else if (!strcmp(argv[i], "-s")) small = true;
+        else if (!strcmp(argv[i], "-b")) blackMoves = true;
+        else if (!strcmp(argv[i], "-D")) lifeTable = true;
+        else if (!strcmp(argv[i], "-t")) trace = true;
+        else if (!strcmp(argv[i], "-v") && i + 1 < argc) nVar = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-x") && i + 1 < argc) seed = strtoull(argv[++i], nullptr, 10);
+        else if (!strcmp(argv[i], "-p") && i + 1 < argc) { havePos = true; if (!parseStones(argv[++i], posB)) return 2; }
+        else if (!strcmp(argv[i], "-w") && i + 1 < argc) { havePos = true; if (!parseStones(argv[++i], posW)) return 2; }
         else if (!strcmp(argv[i], "-m") && i + 1 < argc) {
             for (char *tok = strtok(argv[++i], ","); tok; tok = strtok(nullptr, ",")) margins.push_back(atoi(tok));
         } else { fprintf(stderr, "unknown option %s (see the top of the source)\n", argv[i]); return 2; }
@@ -98,6 +288,41 @@ int main(int argc, char **argv) {
     if (!t.load(path)) return 1;
     printf("loaded %s: %dx%d, %llu white-to-move states\n\n", path, RM, RN, t.nStates);
     auto name = [&](int lvl) { return lvl - T::C; }; // exact tables: level = margin + C
+
+    if (lifeTable) {
+        passMode = t.isPassDepth();
+        if (t.thresholds.size() != 1 && !passMode) { fprintf(stderr, "-D: this dump is not a life-depth table\n"); return 2; }
+        if (!havePos) { fprintf(stderr, "-D needs a position (-p, -w)\n"); return 2; }
+        u64 wf = posW | T::WALL;
+        if ((posB & posW) || !T::legal(posB, wf)) { fprintf(stderr, "-p / -w: not a legal position\n"); return 2; }
+        int r = t.W(posB, wf, -1);
+        if (passMode)
+            printf("Position, %s to move. With white to move: %d white stones until black can pass%s; with black to move: %d.\n",
+                   blackMoves ? "black" : "white", r, r ? "" : " (black is dead)", blackDepth(posB, wf, -1));
+        else
+            printf("Position, %s to move. With white to move black's life takes %d white moves%s; with black to move, %d more.\n",
+                   blackMoves ? "black" : "white", r, r ? "" : " (black is dead)", blackDepth(posB, wf, -1));
+        printBoard(posB, wf, -1);
+        for (int k = 0; k < nVar; k++) {
+            printf("  line %d:\n", k + 1);
+            lifeLine(posB, wf, -1, blackMoves ? 1 : 2, seed * 1000003ULL + k);
+        }
+        return 0;
+    }
+    if (t.thresholds.size() == 1 || t.isPassDepth()) { fprintf(stderr, "this dump is a depth table: use -D\n"); return 2; }
+    if (havePos) {
+        u64 wf = posW | T::WALL;
+        if ((posB & posW) || !T::legal(posB, wf)) { fprintf(stderr, "-p / -w: not a legal position\n"); return 2; }
+        printf("Position, %s to move: margin %+d with white to move, %+d with black to move\n", blackMoves ? "black" : "white",
+               name(t.W(posB, wf, -1)), name(t.blackToMove(posB, wf, -1)));
+        printBoard(posB, wf, -1);
+        int done = 0;
+        for (int k = 0; k < nVar; k++) {
+            printf("  variation %d:\n", k + 1);
+            done += variation(posB, wf, -1, blackMoves ? 1 : 2, seed * 1000003ULL + k, trace);
+        }
+        printf("%d of %d variations finished\n\n", done, nVar);
+    }
 
     if (small) {
         u64 wf = T::WALL;

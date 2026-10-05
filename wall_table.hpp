@@ -550,6 +550,177 @@ struct WallTable {
                    st.lookups, st.seconds);
         return st;
     }
+    // -------------------------------
+    //          LIFE DEPTH
+    // -------------------------------
+
+    // "Black lives" (margin above the bottom) is a game of its own, so its depth can be computed
+    // exactly: val becomes, per white-to-move state, the ROUND in which black's life is
+    // established (0 = black gets nothing). Round 1: white has no legal stone and must pass with
+    // black on the board. Round k: whatever white plays, black has a reply (or a pass) leading to a
+    // state of a round below k. So a state of round k is alive within k white moves at best play
+    // for both, and not sooner. Unlike solve(), a round only reads results of EARLIER rounds
+    // (values written during the current round are ignored), which makes the rounds exact; a
+    // state that ran into such a too-new value marks itself for the next round.
+    struct LifeExample {
+        int round;
+        u32 b, w;
+        int ko;
+    };
+    std::vector<u64> lifeRounds;          // states per round
+    std::vector<LifeExample> lifeExamples; // a few states of every round
+    // useDirty = false: every dead state is evaluated in every round (for comparison).
+    //
+    // passDepth = true: the distance to black's first safe pass instead. val must hold a solved
+    // table (margins or life rounds: anything that is nonzero exactly for the living states).
+    // A black-to-move position is SETTLED if black can pass and still live. The new value of a
+    // living white-to-move state is the number of white stones, at best play, until black is
+    // settled: 1 = after any white stone black can pass (or white has no stone); k = after some
+    // white stone black is not settled and its best living stone leads to a state of value k-1.
+    // So it counts the moves black really has to answer and stops where a life-and-death problem
+    // would stop, without the played-out captures that follow. Dead states keep 0.
+    static constexpr int UNSET = (int)VMASK; // living, not yet assigned (passDepth)
+    static constexpr float PASS_TAG = 12345.0f;
+    bool isPassDepth() const { return thresholds.size() == 2 && thresholds[1] == PASS_TAG; }
+    u64 passUnassigned = 0; // must end up 0
+    void solveLifeDepth(bool useDirty = true, int examplesPerRound = 12, bool passDepth = false) {
+        if (!nStates) buildIndex();
+        thresholds.assign(1, -C + 0.5f);
+        if (passDepth) thresholds.push_back(PASS_TAG);
+        top = 1;
+        if (verbose)
+            printf("  memory: rounds %.1f GB (%d bits per state), dirty bits %.1f GB\n", (nStates / PER + 1) * 8 / 1e9, BITS,
+                   (nStates / 64 + 1) * 8 / 1e9);
+        auto t0   = std::chrono::steady_clock::now();
+        auto secs = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
+        if (passDepth) {
+            if (val.size() != nStates / PER + 1) { fprintf(stderr, "WallTable: pass depth needs a loaded table\n"); std::abort(); }
+#pragma omp parallel for schedule(static)
+            for (long long wd = 0; wd < (long long)val.size(); wd++) // whole words: no races
+                for (int j = 0; j < PER; j++)
+                    if (val[wd] >> (BITS * j) & VMASK) val[wd] |= VMASK << (BITS * j);
+        } else val.assign(nStates / PER + 1, 0);
+        dirty.assign(nStates / 64 + 1, ~0ULL);
+        lifeRounds.assign(1, 0);
+        lifeExamples.clear();
+        for (int round = 1;; round++) {
+            if (round > (int)VMASK - (passDepth ? 1 : 0)) { fprintf(stderr, "WallTable: more than %d rounds, use more bits\n", (int)VMASK); std::abort(); }
+            u64 ev = 0, ch = 0;
+            const long long nb = 1LL << RC;
+            std::atomic<u64> slotsDone{0};
+            const u64 slotsAll = offset[nb], step = slotsAll / 20 + 1;
+            const bool progress = verbose && nStates > 1000000000ULL;
+#pragma omp parallel reduction(+ : ev, ch)
+            {
+                std::vector<LifeExample> loc;
+                bool sawNew = false;
+                // Alive by an earlier round? (A value of this round counts as not yet, and is noted.)
+                auto aliveW = [&](u64 b, u64 wf, int ko) {
+                    int d = get(index((u32)b, (u32)(wf & REGION), ko));
+                    if (d == round) sawNew = true;
+                    return d > 0 && d < round;
+                };
+                auto aliveB = [&](u64 b, u64 wf, int ko) { // black to move
+                    bool alive;
+                    if (passDepth) // settled: the pass lives (by the finished table, whatever the round)
+                        alive = get(index((u32)b, (u32)(wf & REGION), -1)) != 0 && (ko >= 0 || margin(b, wf) > -C);
+                    else alive = aliveW(b, wf, -1) && (ko >= 0 || margin(b, wf) > -C);
+                    if (!alive)
+                        stoneMoves(b, wf, ko, [&](u64 b2, u64 w2, int ko2) {
+                            alive = aliveW(b2, w2, ko2);
+                            return !alive;
+                        });
+                    return alive;
+                };
+#pragma omp for schedule(dynamic, 64) nowait
+                for (long long bl = 0; bl < nb; bl++) {
+                    u32 b = (u32)bl;
+                    if (!canonBlack(b)) continue;
+                    bool bSym = flip(b) == b;
+                    u32 comp  = (u32)REGION & ~b;
+                    u64 base = offset[b], cnt = 1ULL << __builtin_popcount(comp), bi = boards.rank(base);
+                    for (u64 s = 0; s < cnt; s++) {
+                        if (!boards.get(base + s)) continue;
+                        u32 w  = _pdep_u32((u32)s, comp);
+                        u64 wf = (u64)w | WALL;
+                        auto one = [&](int ko, u64 idx) {
+                            u64 bit = 1ULL << (idx & 63);
+                            if (useDirty) {
+                                if (!(__atomic_load_n(&dirty[idx >> 6], __ATOMIC_RELAXED) & bit)) return;
+                                __atomic_fetch_and(&dirty[idx >> 6], ~bit, __ATOMIC_RELAXED);
+                            }
+                            if (passDepth ? get(idx) != UNSET : get(idx) != 0) return; // dead, or done already
+                            ev++;
+                            sawNew = false;
+                            // White's pass, then every white stone: black must stay alive after each.
+                            // (Pass depth: only white's stones count.)
+                            bool alive = passDepth || aliveB(b, wf, -1) || (ko < 0 && margin(b, wf) > -C);
+                            if (alive)
+                                stoneMoves(wf, b, ko, [&](u64 w2, u64 b2, int ko2) {
+                                    alive = aliveB(b2, w2, ko2);
+                                    return alive;
+                                });
+                            if (!alive) {
+                                if (useDirty && sawNew) __atomic_fetch_or(&dirty[idx >> 6], bit, __ATOMIC_RELAXED);
+                                return;
+                            }
+                            put(idx, round);
+                            ch++;
+                            if ((int)loc.size() < examplesPerRound) loc.push_back({round, b, w, ko});
+                            if (useDirty)
+                                predecessors(b, wf, ko, [&](u64 sb, u64 sw, int sko) {
+                                    u64 i = index((u32)sb, (u32)(sw & REGION), sko);
+                                    __atomic_fetch_or(&dirty[i >> 6], 1ULL << (i & 63), __ATOMIC_RELAXED);
+                                });
+                        };
+                        one(-1, bi);
+                        if (tier[0].get(bi)) {
+                            bool sym = bSym && flip(w) == w;
+                            for (u32 km = koPointsWhite(b, w, sym); km; km &= km - 1) {
+                                int k = __builtin_ctz(km);
+                                one(k, index(b, w, k));
+                            }
+                        }
+                        bi++;
+                    }
+                    if (progress) {
+                        u64 before = slotsDone.fetch_add(cnt);
+                        if (before / step != (before + cnt) / step)
+#pragma omp critical(wallprogress)
+                            printf("    round %d: %3.0f%% [%.0fs]\n", round, 100.0 * (before + cnt) / slotsAll, secs());
+                    }
+                }
+#pragma omp critical(wallexamples)
+                lifeExamples.insert(lifeExamples.end(), loc.begin(), loc.end());
+            }
+            lifeRounds.push_back(ch);
+            if (verbose)
+                printf("  round %d: %llu evaluated (%.2f%%), %llu states come alive [%.1fs]\n", round, ev, 100.0 * ev / nStates, ch,
+                       secs());
+            if (ch == 0) break;
+            if (checkpointPath && checkpointEvery > 0 && round % checkpointEvery == 0) dump(checkpointPath);
+        }
+        lifeRounds.pop_back(); // the empty last round
+        passUnassigned = 0;
+        if (passDepth) {
+            u64 left = 0;
+#pragma omp parallel for schedule(static) reduction(+ : left)
+            for (long long i = 0; i < (long long)nStates; i++) left += get(i) == UNSET;
+            passUnassigned = left;
+        }
+        // Keep a few examples per round, the same ones whatever the thread count.
+        std::sort(lifeExamples.begin(), lifeExamples.end(), [](const LifeExample &x, const LifeExample &y) {
+            return x.round != y.round ? x.round < y.round : x.b != y.b ? x.b < y.b : x.w != y.w ? x.w < y.w : x.ko < y.ko;
+        });
+        std::vector<LifeExample> kept;
+        int run = 0;
+        for (size_t i = 0; i < lifeExamples.size(); i++) {
+            run = (i && lifeExamples[i].round == lifeExamples[i - 1].round) ? run + 1 : 0;
+            if (run < examplesPerRound) kept.push_back(lifeExamples[i]);
+        }
+        lifeExamples.swap(kept);
+    }
+
     std::vector<u64> histogram() const {
         std::vector<u64> h(top + 1, 0);
 #pragma omp parallel
