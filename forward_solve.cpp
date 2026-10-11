@@ -8,6 +8,8 @@
 //   -p P      prover: 1 = black (default), 2 = white, 0 = black first and white if black fails
 //   -b        adjudicate with Benson: a side whose Benson area alone beats the rest wins
 //             (benson_table.hpp; a 2^C table, 128 MB for 5x5)
+//   -B        Benson pruning (implies -b): no moves inside a Benson area, the opponent's stones
+//             inside the mover's area removed after every move (see forward_solve.hpp)
 //   -w        adjudicate with the region + wall table on every side that fits, both colours
 //   -W FILE   read that table from a wall_table -d dump instead of solving it at start (square boards)
 //   -o        adjudicate with the OVERHANGING wall table: a region one row deeper, only one wall
@@ -58,7 +60,7 @@ int main(int argc, char **argv) {
     int prover = 1, ttBits = 24;
     bool over = false;
     const char *overFile = nullptr;
-    bool benson = false, wall = false, bonus = false, dense = false, lazy = false;
+    bool benson = false, prune = false, wall = false, bonus = false, dense = false, lazy = false;
     const char *wallFile = nullptr;
     double eps           = 0.25;
     unsigned long long limit = ~0ULL;
@@ -73,6 +75,7 @@ int main(int argc, char **argv) {
             }
         } else if (!strcmp(argv[i], "-p") && i + 1 < argc) prover = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-b")) benson = true;
+        else if (!strcmp(argv[i], "-B")) benson = prune = true;
         else if (!strcmp(argv[i], "-w")) wall = true;
         else if (!strcmp(argv[i], "-W") && i + 1 < argc) wall = true, wallFile = argv[++i];
         else if (!strcmp(argv[i], "-a")) bonus = true;
@@ -140,6 +143,7 @@ int main(int argc, char **argv) {
     f.eps       = eps;
     f.nodeLimit = limit;
     f.lazy      = lazy;
+    f.bensonPrune = prune;
     if (haveTruth)
         f.verify = [&](const St &s) {
             PlayResult r = d.resultOf(s);
@@ -155,7 +159,7 @@ int main(int argc, char **argv) {
             if (!a && useB) a = wbB.decide(s, bonus);
             return a;
         };
-    std::string adj = benson ? "Benson" : "";
+    std::string adj = benson ? (prune ? "Benson (with pruning)" : "Benson") : "";
     if (wall || over) {
         adj += adj.empty() ? "" : " + ";
         adj += wall && over ? "wall tables (plain and overhanging)" : over ? "overhanging wall table" : "wall table";
@@ -182,6 +186,7 @@ int main(int argc, char **argv) {
                job.result == 1 ? "PROVEN, it wins" : job.result == 0 ? "DISPROVEN, it does not win" : "stopped at the node limit");
         printf("  nodes expanded      %llu  (%.0f per second, %.1fs)\n", s.nodes, s.nodes / std::max(s.seconds, 1e-9), s.seconds);
         printf("  children generated  %llu, of which %llu repeated the line\n", s.children, s.repetitions);
+        if (prune) printf("  Benson pruning      %llu moves skipped, %llu children cleaned\n", s.banned, s.cleaned);
         if (adjudicate) printf("  adjudicated         %llu of %llu positions asked (%.2f%%)\n", s.adjudicated, s.adjCalls, 100.0 * s.adjudicated / std::max(1ULL, s.adjCalls));
         printf("  final results       %llu proofs, %llu disproofs; %llu disproofs held only on the line\n", s.proofs, s.disproofs, s.lineDisproofs);
         printf("  table               %llu entries used, %llu unresolved evicted, %llu not stored, %llu final results lost\n", s.entries, s.evicted, s.dropped, s.finalsLost);

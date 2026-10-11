@@ -9,6 +9,11 @@
 // YES / NO to settle it. Proven (0, INF), disproven (INF, 0), new leaf (1, 1).
 //   prover to move (OR):    pn = min over moves, dn = sum over moves
 //   opponent to move (AND): pn = sum,            dn = min
+// A sum counts a position again for every path to it, and through cycles a
+// node's numbers feed back into themselves, so sums can explode. Once a sum
+// passes BIG it is replaced by the weak sum of WPNS (Ueda et al. 2008): the
+// largest term plus one for every other unresolved child. Below BIG nothing
+// changes. Sums also stop at INF - 1: INF means proven / disproven only.
 // The search is depth first: mid() stays in a node while pn < thPn and
 // dn < thDn, always descending into the best child (smallest pn at OR,
 // smallest dn at AND) with thresholds that say when that child stops being the
@@ -30,12 +35,24 @@
 //     never stored.
 // Proofs never lean on a repetition, so every proof is final.
 //
+// Benson pruning (bensonPrune, optional). No move inside either side's Benson
+// area, and after every stone move the opponent's stones inside the mover's
+// area are removed at once (they are dead and could otherwise never be
+// captured, so they would count for the opponent at the end -- the flaw of a
+// plain move ban). Only the mover's area can change: a pass changes nothing,
+// and the opponent's area depends only on the opponent's stones. A ko point
+// is never inside a Benson area, and no stone next to the ko stone is ever
+// removed, so the ko survives the cleanup. This is a different game graph
+// from FastMarkov's (it has no un-moves), assumed to have the same values;
+// verify checks exactly that.
+//
 // Hooks. adjudicate(state) may decide a position without search (+1 black
 // wins, -1 white wins, 0 unknown); it is asked once per new child. verify
 // (state), if set, returns the true result (+1 / 0 / -1) and every final
 // result and every adjudication is checked against it.
 // ============================================================================
 #include "fast_markov.hpp"
+#include "benson_table.hpp"
 #include <functional>
 #include <unordered_map>
 
@@ -47,8 +64,10 @@ struct ForwardSolve {
     using Mask = typename Fast::Mask;
     using u64  = unsigned long long;
     using u32  = uint32_t;
+    using Benson = BensonTable<M, N>;
     static constexpr u32 INF  = 1u << 30;
     static constexpr int CLEAN = 1 << 30; // a disproof that leans on no line position
+    static constexpr u64 BIG   = 1u << 20; // sums above this are replaced by the weak sum
 
     // -------------------------------
     //         CANONICAL KEYS
@@ -163,6 +182,8 @@ struct ForwardSolve {
         u64 adjCalls = 0;
         u64 visits = 0;       // lazy mode: first visits, where the hook is asked
         u64 repetitions = 0;  // children that were on the line
+        u64 banned = 0;       // Benson pruning: moves skipped inside a Benson area
+        u64 cleaned = 0;      // ... children whose dead stones were removed
         u64 lineDisproofs = 0; // disproofs that could not be stored
         u64 proofs = 0, disproofs = 0; // final results stored
         u64 entries = 0, evicted = 0, dropped = 0, finalsLost = 0;
@@ -179,6 +200,7 @@ struct ForwardSolve {
     // lazy: ask the adjudication hook when a position is first entered instead of for every new
     // child. Far fewer (expensive) questions, but a decided child costs a visit to find out.
     bool lazy         = false;
+    bool bensonPrune  = false; // see the top of the file
     std::function<int(const St &)> adjudicate; // +1 black wins, -1 white wins, 0 unknown
     std::function<int(const St &)> verify;     // true result: +1 / 0 / -1
     std::unordered_map<u64, int> line;         // key -> depth of the positions on the current line
@@ -212,7 +234,8 @@ struct ForwardSolve {
         u32 pn, dn;
         int lean;
     };
-    static u32 sat(u64 x) { return x >= INF ? INF : (u32)x; }
+    // Sums stop at INF - 1: INF itself must only come from a real proof or disproof.
+    static u32 sat(u64 x) { return x >= INF ? INF - 1 : (u32)x; }
 
     // Ask the hook about a position that is not in the table. Returns true and stores the result if
     // it is decided.
@@ -254,7 +277,11 @@ struct ForwardSolve {
         Kid kids[C + 1];
         int n = 0;
         line[key] = depth;
-        Fast::moves(s, [&](int, PlayResult r, const St &c) {
+        const Mask ban = bensonPrune ? Benson::area(s.b) | Benson::area(s.w) : 0;
+        Fast::moves(s, [&](int mv, PlayResult r, const St &c0) {
+            if (mv >= 0 && (ban >> mv & 1)) { stats.banned++; return true; }
+            St c = c0;
+            if (bensonPrune && mv >= 0) cleanAfterMove(c);
             Kid &k = kids[n++];
             k.s    = c, k.key = 0, k.lean = CLEAN;
             stats.children++;
@@ -283,18 +310,22 @@ struct ForwardSolve {
         while (true) {
             // This node's numbers, the best child and the runner-up.
             u64 sum = 0;
-            u32 mn = INF, second = INF;
-            int best = -1, lean = CLEAN, leanBest = -1;
+            u32 mn = INF, second = INF, mx = 0;
+            int best = -1, lean = CLEAN, leanBest = -1, open = 0;
+            bool settledKid = false; // a summed number at INF: this node is settled anyway
             for (int i = 0; i < n; i++) {
                 u32 a = orNode ? kids[i].pn : kids[i].dn; // minimised
                 u32 b = orNode ? kids[i].dn : kids[i].pn; // summed
                 sum += b;
+                if (b >= INF) settledKid = true;
+                else if (b > 0) mx = std::max(mx, b), open++;
                 if (a < mn) second = mn, mn = a, best = i;
                 else if (a < second) second = a;
                 if (orNode) { // disproven only if every move is: leans on the shallowest
                     if (kids[i].dn == 0) lean = std::min(lean, kids[i].lean);
                 } else if (kids[i].dn == 0 && kids[i].lean > leanBest) leanBest = kids[i].lean; // one suffices: the cleanest
             }
+            if (sum > BIG && !settledKid) sum = (u64)mx + open - 1; // explosion: the weak sum
             u32 pn = orNode ? mn : sat(sum), dn = orNode ? sat(sum) : mn;
             if (!orNode) lean = leanBest < 0 ? CLEAN : leanBest;
             if (pn == 0) { // proven
@@ -323,7 +354,7 @@ struct ForwardSolve {
             }
             // Thresholds for the best child.
             Kid &k   = kids[best];
-            u32 lim  = sat(std::max<u64>((u64)second + 1, (u64)(second * (1.0 + eps)) + 1));
+            u32 lim  = second >= INF ? INF : sat(std::max<u64>((u64)second + 1, (u64)(second * (1.0 + eps)) + 1));
             u32 cPn, cDn;
             if (orNode) {
                 cPn = std::min(thPn, lim);
@@ -339,6 +370,19 @@ struct ForwardSolve {
         return res;
     }
 
+    // Benson pruning: remove the opponent's stones inside the area of the side that just moved.
+    void cleanAfterMove(St &c) {
+        Mask &opp = c.player == 1 ? c.b : c.w; // the side to move did not make the move
+        Mask dead = opp & Benson::area(c.player == 1 ? c.w : c.b);
+        if (dead) opp &= ~dead, stats.cleaned++;
+    }
+    // ... and both sides' dead stones, for a start position.
+    static St cleanBoth(St s) {
+        Mask db = s.b & Benson::area(s.w), dw = s.w & Benson::area(s.b);
+        s.b &= ~db, s.w &= ~dw;
+        return s;
+    }
+
     // 1 = the prover wins, 0 = it does not (the opponent wins or draws), -1 = stopped at the node limit.
     int solve(const St &start, int proverColour) {
         prover  = proverColour;
@@ -349,7 +393,8 @@ struct ForwardSolve {
         else std::fill(table.begin(), table.end(), Entry{});
         t0        = std::chrono::steady_clock::now();
         lastPrint = 0;
-        Res r     = mid(start, keyOf(start), INF, INF, 0);
+        St root   = bensonPrune ? cleanBoth(start) : start;
+        Res r     = mid(root, keyOf(root), INF, INF, 0);
         stats.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         if (r.pn == 0) return 1;
         if (r.dn == 0) return 0;
