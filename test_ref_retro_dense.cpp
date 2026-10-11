@@ -32,7 +32,6 @@ static void check(const char *what, bool ok) {
 template <int M, int N, float K>
 static void run(u64 koStatsUnique) {
     using D   = DenseRetro<M, N, K>;
-    using UG  = RefUnGameMarkov<M, N, K>;
     using R   = RefRetroMarkov<M, N, K>;
     using Key = RawKey<M, N>;
     constexpr int C = M * N;
@@ -51,19 +50,19 @@ static void run(u64 koStatsUnique) {
             Board<M, N> b{};
             u64 x = code;
             for (int i = 0; i < C; i++) { b[i / N][i % N] = (u8)(x % 3); x /= 3; }
-            if (!UG::legalBoard(b)) continue;
+            typename D::Mask bm, wm;
+            D::toMasks(b, bm, wm);
+            if (!D::legal(bm, wm)) continue;
             for (int p = 1; p <= 2; p++) {
                 std::vector<int> kos{-1};
-                for (int k : UG::shapeKoPoints(b, p)) kos.push_back(k);
+                for (auto k = D::koMask(p == 1 ? wm : bm, D::FULL & ~(bm | wm)); k; k &= k - 1) kos.push_back(__builtin_ctz(k));
                 for (int k : kos) {
                     domain++;
-                    auto s = UG::state(b, k, p);
+                    auto s = d.rawOf(bm, wm, p, k);
                     u64 i  = d.indexOf(s);
                     if (i >= d.nStates) { outOfRange++; continue; }
                     hit[i] = 1;
                     // Every symmetric image lands on the same index.
-                    typename D::Mask bm, wm;
-                    D::toMasks(b, bm, wm);
                     for (int g = 1; g < D::NSYM; g++) {
                         auto &sy = d.syms[g];
                         int gk   = k < 0 ? -1 : sy.img[k];

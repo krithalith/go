@@ -3,10 +3,15 @@
 #include "benson_fast.hpp"
 
 // ============================================================================
-// FastMarkov: bitmask implementation of RefGameMarkov's move generator and
-// RefUnGameMarkov's un-move generator, for the dense solver. Same rules, same
-// domain; the reference classes stay the readable definition and
-// test_fast_markov.cpp checks this one against them.
+// FastMarkov: bitmask implementation of RefGameMarkov's moves and of their
+// inverse, the un-moves, for the solvers. RefGameMarkov stays the readable
+// definition; test_fast_markov.cpp checks moves() against it and unmoves() as
+// the exact inverse of the moves.
+//
+// Domain: every legal board (each chain has a liberty) x player to move x
+// {no ko, each shape ko point}. A shape ko point k for the player to move: k is
+// empty, all its neighbours are the opponent's stones, and exactly one
+// neighbouring chain has no liberty but k, and that chain is a lone stone.
 //
 // A state is (b, w, ko, player): black / white stone masks (bit m*N + n),
 // ko = cell index or -1, player to move 1 = black, 2 = white.

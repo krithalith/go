@@ -1,24 +1,20 @@
-#include "ref_game.hpp"
 #include "ref_game_markov.hpp"
 #include <chrono>
 #include <deque>
 
 // ---------------------------------------------------------------------------
 // RefGameMarkov tests. Self-contained: carries its own tiny retrograde solver
-// instead of using RefRetro / RefRetroMarkov.
-//  1. Pass semantics on small hand-made positions.
-//  2. One-ply agreement: from every reachable RefGame state with pass 0, every
-//     stone move gives the same result, board, koP and player in
-//     RefGameMarkov (explicit ko shape == RefGame's recapture simulation).
-//  3. Value equivalence with RefGame<M,N,K,3,DRAW> (histless, koPassed bit,
-//     superko = DRAW via the Markov fixpoint): both games solved exhaustively,
-//     compared at the root and at EVERY reachable RefGame state, mapped to the
-//     Markov state it is claimed to behave like:
-//           pass 0 (b, ko, p)             -> Markov (b, ko, p)
-//           pass 1, koPassed              -> Markov (b, NO_KO, p)
-//           pass 1 / pass 2, mover ahead  -> WIN for the mover (passing ends it)
-//           pass 1 / pass 2, mover behind -> Markov (b, NO_KO, p)
-//     (The Markov solve is seeded with all mapped states, so each is solved.)
+// instead of using RefRetroMarkov.
+//  1. Pass semantics and the ko shape on small hand-made positions.
+//  2. The ko rule against its definition: from every state reachable from the
+//     empty board, every stone move sets koP = c exactly when replaying the
+//     captured point c at once (ko ban lifted) would restore the previous
+//     board.
+//  3. Regression: the value of the empty board and the number of states
+//     reachable from it, for small boards and several komi. (The values were
+//     first established by comparing with the original pass-counting game,
+//     NPass 3 with superko = DRAW, state by state; they are the same with and
+//     without Benson. The state counts differ: Benson ends some games earlier.)
 // Build default (Benson on) and with -DREF_USE_BENSON=false.
 // ---------------------------------------------------------------------------
 
@@ -86,60 +82,41 @@ struct Solver {
 };
 
 template <int M, int N, float K>
-static void equiv() {
-    using RG  = RefGame<M, N, K, 3, DRAW, false>;
-    using MG  = RefGameMarkov<M, N, K>;
+static void expect(Val rootWant, size_t statesBenson, size_t statesPlain) {
+    using G   = RefGameMarkov<M, N, K>;
     using Key = RawKey<M, N>;
     auto t0   = std::chrono::steady_clock::now();
+    Solver<G> sv;
+    sv.build({RawState<M, N>{}});
 
-    Solver<RG> rs;
-    rs.build({RawState<M, N>{}});
-
-    // One-ply agreement on stone moves, and the Markov seeds / expectations.
-    size_t plyBad = 0;
-    std::vector<RawState<M, N>> mseeds{RawState<M, N>{}};
-    std::vector<std::pair<u32, int>> mapped; // (RefGame index, 0 = compare to Markov, 1 = expect WIN)
-    for (u32 i = 0; i < rs.keys.size(); i++) {
-        auto s = Key::unpack(rs.keys[i]);
-        if (s.pass == 0) {
-            RG r0 = RG::fromRaw(s);
-            MG m0 = MG::fromRaw(s);
-            for (int mv = 0; mv < M * N; mv++) {
-                RG r = r0;
-                MG m = m0;
-                PlayResult a = r.play({mv / N, mv % N}), b = m.play({mv / N, mv % N});
-                if (a != b || r.player != m.player || (a.isOther() && (r.b != m.b || r.koP != m.koP))) plyBad++;
+    // The ko rule against its definition (immediate recapture restores the previous board).
+    size_t koBad = 0, kos = 0;
+    for (u64 k : sv.keys) {
+        G g = G::fromRaw(Key::unpack(k));
+        for (int mv = 0; mv < M * N; mv++) {
+            G c = g;
+            if (!c.play({mv / N, mv % N}).isOther() || c.player == g.player) continue;
+            int2 want = NO_KO;
+            for (auto np : G::neighbors({mv / N, mv % N})) {
+                if (c.b[np] != 0) continue;
+                G r   = c;
+                r.koP = NO_KO;
+                if (r.play(np).isOther() && r.player != c.player && r.b == g.b) want = np;
+            }
+            kos += c.koP != NO_KO;
+            if (c.koP != want && koBad++ < 3) {
+                printf("  .. ko mismatch after a move on (%d,%d) from:\n", mv / N, mv % N);
+                g.printCur();
             }
         }
-        RawState<M, N> t{s.board, s.pass ? NO_KO : s.koP, s.player, 0, 0};
-        if (s.pass > 0 && !s.koPassed && MG::fromRaw(t).moverAhead()) { mapped.push_back({i, 1}); continue; }
-        mseeds.push_back(t);
-        mapped.push_back({i, 0});
     }
-    Solver<MG> ms;
-    ms.build(mseeds);
-    Solver<MG> mroot;
-    mroot.build({RawState<M, N>{}});
-
-    size_t bad = 0;
-    for (auto [i, kind] : mapped) {
-        auto s   = Key::unpack(rs.keys[i]);
-        Val want = rs.val[i];
-        Val got  = kind ? V_WIN : ms.at(RawState<M, N>{s.board, s.pass ? NO_KO : s.koP, s.player, 0, 0});
-        if (got != want && bad++ < 3) {
-            printf("  .. mismatch RefGame %s Markov %s:\n", vs(want), vs(got));
-            RG::fromRaw(s).printCur();
-        }
-    }
-    Val r0 = rs.at(RawState<M, N>{}), m0 = mroot.at(RawState<M, N>{});
-    double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    Val root      = sv.at(RawState<M, N>{});
+    size_t states = USE_BENSON ? statesBenson : statesPlain;
+    double secs   = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     char what[200];
-    snprintf(what, sizeof(what), "%dx%d komi %4.1f: root RefGame %s / Markov %s, one-ply mismatches %zu", M, N, K,
-             vs(r0), vs(m0), plyBad);
-    check(what, r0 == m0 && plyBad == 0);
-    snprintf(what, sizeof(what), "%dx%d komi %4.1f: %zu RefGame vs %zu Markov states (%zu from root), %zu bad [%.1fs]",
-             M, N, K, rs.keys.size(), ms.keys.size(), mroot.keys.size(), bad, secs);
-    check(what, bad == 0);
+    snprintf(what, sizeof(what), "%dx%d komi %4.1f: root %s (want %s), %zu states (want %zu), ko %zu set / %zu bad [%.1fs]",
+             M, N, K, vs(root), vs(rootWant), sv.keys.size(), states, kos, koBad, secs);
+    check(what, root == rootWant && sv.keys.size() == states && koBad == 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -165,54 +142,51 @@ static void unit() {
         //  . B W .
         //  B W . W
         b[0][1] = 1; b[0][2] = 2; b[1][0] = 1; b[1][1] = 2; b[1][3] = 2;
-        RefGame<2, 4, 0.5f, 3, DRAW, false> r{};
-        r.b = b;
         RefGameMarkov<2, 4, 0.5f> m{};
         m.b = b;
         // Black (1,2) captures W(1,1); B(1,2) is then alone with (1,1) as its only liberty.
-        r.play({1, 2});
         m.play({1, 2});
-        check("ko shape: koP equals RefGame's recapture-simulation koP", r.koP == m.koP);
+        check("ko shape: capturing one stone with a lone stone in atari sets koP there", m.koP == (int2{1, 1}));
         bool koSet = m.koP != NO_KO;
         auto rr    = m.play(PASS); // white passes under ko: clears ko, black to move, no end
         check("pass under ko clears the ko and continues", koSet && rr.isOther() && m.koP == NO_KO && m.player == 1);
     }
-    // Exhaustive ko agreement is checked in equiv() (every stone move from every pass-0 state).
+    // Exhaustive ko check: expect() (every stone move from every reachable state).
 }
 
 int main() {
     printf("RefGameMarkov, USE_BENSON = %d\n", (int)USE_BENSON);
     unit();
-    printf("\nEquivalence with RefGame (NPass 3, superko DRAW)\n");
-    equiv<1, 2, 0.5f>();
-    equiv<1, 3, 0.5f>();
-    equiv<1, 3, 1.5f>();
-    equiv<1, 4, 0.5f>();
-    equiv<1, 4, 2.5f>();
-    equiv<1, 5, 0.5f>();
-    equiv<1, 5, 1.5f>();
-    equiv<1, 5, 3.5f>();
-    equiv<1, 6, 0.5f>();
-    equiv<1, 6, 2.5f>();
-    equiv<1, 7, 0.5f>();
-    equiv<1, 7, 1.5f>();
-    equiv<2, 2, 0.5f>();
-    equiv<2, 2, 1.5f>();
-    equiv<2, 3, 0.5f>();
-    equiv<2, 3, 1.5f>();
-    equiv<2, 3, 2.5f>();
-    equiv<2, 3, 3.5f>();
-    equiv<2, 4, 0.5f>();
-    equiv<2, 4, 1.5f>();
-    equiv<2, 4, 2.5f>();
-    equiv<2, 4, 7.5f>();
-    equiv<3, 3, 0.5f>();
-    equiv<3, 3, 2.5f>();
-    equiv<3, 3, 8.5f>();
-    equiv<3, 3, 9.5f>();
-    equiv<3, 4, 0.5f>();
-    equiv<3, 4, 2.5f>();
-    equiv<3, 4, 4.5f>();
+    printf("\nReachable states, values and the ko rule\n");
+    expect<1, 2, 0.5f>(V_DRAW, 13, 13);
+    expect<1, 3, 0.5f>(V_WIN, 13, 15);
+    expect<1, 3, 1.5f>(V_WIN, 13, 15);
+    expect<1, 4, 0.5f>(V_WIN, 61, 63);
+    expect<1, 4, 2.5f>(V_WIN, 61, 63);
+    expect<1, 5, 0.5f>(V_DRAW, 193, 197);
+    expect<1, 5, 1.5f>(V_DRAW, 194, 198);
+    expect<1, 5, 3.5f>(V_DRAW, 194, 198);
+    expect<1, 6, 0.5f>(V_DRAW, 597, 603);
+    expect<1, 6, 2.5f>(V_DRAW, 601, 607);
+    expect<1, 7, 0.5f>(V_DRAW, 1775, 1785);
+    expect<1, 7, 1.5f>(V_DRAW, 1778, 1788);
+    expect<2, 2, 0.5f>(V_DRAW, 81, 85);
+    expect<2, 2, 1.5f>(V_DRAW, 81, 85);
+    expect<2, 3, 0.5f>(V_DRAW, 701, 795);
+    expect<2, 3, 1.5f>(V_DRAW, 717, 811);
+    expect<2, 3, 2.5f>(V_DRAW, 731, 825);
+    expect<2, 3, 3.5f>(V_DRAW, 733, 827);
+    expect<2, 4, 0.5f>(V_WIN, 6845, 7319);
+    expect<2, 4, 1.5f>(V_WIN, 6917, 7391);
+    expect<2, 4, 2.5f>(V_WIN, 7041, 7515);
+    expect<2, 4, 7.5f>(V_WIN, 7121, 7595);
+    expect<3, 3, 0.5f>(V_WIN, 20373, 22647);
+    expect<3, 3, 2.5f>(V_WIN, 21090, 23366);
+    expect<3, 3, 8.5f>(V_WIN, 21483, 23759);
+    expect<3, 3, 9.5f>(V_LOSS, 1, 24380);
+    expect<3, 4, 0.5f>(V_WIN, 584173, 612893);
+    expect<3, 4, 2.5f>(V_WIN, 596231, 624361);
+    expect<3, 4, 4.5f>(V_DRAW, 606725, 633341);
     printf("\nSUMMARY: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

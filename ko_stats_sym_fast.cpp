@@ -8,7 +8,7 @@
 //   - all of the above modulo the board symmetries (see SYMMETRY below).
 //
 // Ko point k for the player T to move (O = the opponent, who just captured), by shape alone
-// (the same rule as RefGame's ko detection and RefUnGame::koPointOk without Benson):
+// (the same rule as FastMarkov::koMask):
 //   - k is empty and every neighbour of k is an O stone;
 //   - some neighbour y of k is a lone O stone (no O neighbours) whose only liberty is k
 //     (y is the capturing stone; it captured the single T stone on k);

@@ -1,7 +1,6 @@
 #pragma once
 #include "core.hpp"
 #include "ref_game_markov.hpp"
-#include "ref_ungame_markov.hpp"
 #include "fast_markov.hpp"
 #include <atomic>
 #include <cstring>
@@ -19,7 +18,7 @@
 // ============================================================================
 // DenseRetro: retrograde solver for RefGameMarkov over the WHOLE domain
 // (every legal board x player x {NO_KO, shape ko points}, see
-// ref_ungame_markov.hpp) modulo board symmetry, with a dense state index and
+// FastMarkov::legal / koMask) modulo board symmetry, with a dense state index and
 // a few bits per state. Built to scale to 5x5 (~109B states) in ~90 GB.
 // Benson (USE_BENSON) uses FastMarkov's 2^C table.
 //
@@ -148,10 +147,9 @@ struct DenseRetro {
     static_assert(C <= 30, "DenseRetro: masks are 32-bit and codes need C + 7 values");
     using Mask     = u32;
     using Game     = RefGameMarkov<M, N, Komi>;
-    using UnGame   = RefUnGameMarkov<M, N, Komi>;
     using RawState = ::RawState<M, N>;
     using BitRank  = dense_detail::BitRank;
-    using Fast     = FastMarkov<M, N, Komi>; // move / un-move generation (tested against Game / UnGame)
+    using Fast     = FastMarkov<M, N, Komi>; // move / un-move generation (tested in test_fast_markov.cpp)
     using St       = typename Fast::St;
 
     static constexpr Mask FULL = C == 32 ? ~0u : ((1u << C) - 1);
