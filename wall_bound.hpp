@@ -35,6 +35,7 @@
 // ============================================================================
 #include "fast_markov.hpp"
 #include "wall_table.hpp"
+#include "benson_table.hpp"
 
 template <int TM, int TN, int M, int N, float Komi>
 struct WallBound {
@@ -95,10 +96,7 @@ struct WallBound {
     // The best lower bound on colour's margin over all placements.
     int bound(const St &s, int colour, bool bensonBonus) const {
         const Mask mine = colour == 1 ? s.b : s.w, theirs = colour == 1 ? s.w : s.b;
-        Mask safe = 0;
-        if constexpr (USE_BENSON) {
-            if (bensonBonus) safe = Fast::benson(mine);
-        }
+        Mask safe = bensonBonus ? BensonTable<M, N>::area(mine) : 0;
         int best = -C;
         for (const Placement &p : places) {
             unsigned long long tb = 0, tw = 0;

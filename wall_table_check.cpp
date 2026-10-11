@@ -1,6 +1,6 @@
 // Checks the region + wall table against the full-board solution for one komi.
 //   g++ -std=c++20 -O3 -march=native -fopenmp -DRM=5 -DRN=5 -DKOMI=24.5f wall_table_check.cpp -o wtc
-//   ./wtc -B -r /data/go/auto      (a dump made by test_ref_retro_dense_run -d; without -r it solves)
+//   ./wtc -r /data/go/auto      (a dump made by test_ref_retro_dense_run -d; without -r it solves)
 // Every wall position is a state of the full game, so its value there must match the table:
 //   white wall:  black wins  <=>  lower margin > komi      black does not lose  <=>  upper margin > komi
 //   black wall (colours and mover exchanged):
@@ -26,10 +26,8 @@ int main(int argc, char **argv) {
     using D = DenseRetro<RM, RN, KOMI>;
     using T = WallTable<RM, RN>;
     std::string path;
-    bool anyBenson = false;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-r") && i + 1 < argc) path = argv[++i];
-        else if (!strcmp(argv[i], "-B")) anyBenson = true;
         else { fprintf(stderr, "unknown option %s\n", argv[i]); return 2; }
     }
     printf("wall table check %dx%d komi %.1f\n", RM, RN, KOMI);
@@ -44,16 +42,7 @@ int main(int argc, char **argv) {
         std::string name = D::autoDumpName();
         if (path.size() >= 5 && path.compare(path.size() - 5, 5, "/auto") == 0) path = path.substr(0, path.size() - 4) + name;
         else if (path.back() == '/') path += name;
-        if (anyBenson) {
-            char mine[16], other[16];
-            snprintf(mine, sizeof mine, "-benson%d-", (int)USE_BENSON);
-            snprintf(other, sizeof other, "-benson%d-", (int)!USE_BENSON);
-            FILE *f   = fopen(path.c_str(), "rb");
-            size_t at = path.rfind(mine);
-            if (f) fclose(f);
-            else if (at != std::string::npos) path.replace(at, strlen(mine), other);
-        }
-        if (!d.loadValues(path.c_str(), anyBenson)) return 1;
+        if (!d.loadValues(path.c_str())) return 1;
         printf("  loaded %s\n", path.c_str());
     } else d.solve();
 

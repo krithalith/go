@@ -18,8 +18,7 @@
 // Phases (as in RefRetro):
 //   build(): BFS over every state reachable from the seed states (default: the
 //            empty board) by legal play. Moves whose play() doesn't return
-//            OTHER (score after an ending pass, Benson adjudication, illegal
-//            = curLoss) are terminal options and never become states. Forward
+//            OTHER (score after an ending pass, illegal = curLoss) are terminal options and never become states. Forward
 //            edges are inverted into a predecessor CSR.
 //   solve(): Counter-based retrograde analysis, FIFO, so distance-to-end is
 //            exact (wins fastest, losses slowest). Unresolved = DRAW.
@@ -46,15 +45,12 @@ struct RefRetroMarkov {
 
     static int2 moveOf(int mv) { return mv < 0 ? PASS : int2{mv / N, mv % N}; } // mv = -1 is pass
 
-    // Occupied points, the ko point and (with USE_BENSON) points inside either Benson region
-    // just return curLoss from play(); skipping them is equivalent (a losing option never
+    // Occupied points and the ko point just return curLoss from play(); skipping them is equivalent (a losing option never
     // changes a max/min that always includes pass, which is always legal here) and saves a full play() call each.
     static bool trivialIllegal(const Game &g, int mv) {
         if (mv < 0) return false;
         int2 p = moveOf(mv);
-        if (g.b[p] != 0 || p == g.koP) return true;
-        if constexpr (USE_BENSON) return g.bensonBlack[p] || g.bensonWhite[p];
-        return false;
+        return g.b[p] != 0 || p == g.koP;
     }
 
     // Play mv on a copy of g. Returns false for an illegal move (play() returns the mover's
@@ -307,10 +303,8 @@ struct RefRetroMarkov {
         size_t proverNodes    = 0;     // ... of which the prover is to move (1 move kept each)
         size_t opponentNodes  = 0;     // ... of which the opponent is to move (all moves kept)
         size_t edges          = 0;     // transitions kept, including those into terminals
-        size_t terminalStates = 0;     // unique terminal positions (board, koP, player)
+        size_t terminalStates = 0;     // unique terminal positions (board, koP, player), all ended by a pass
         size_t terminalBoards = 0;     // unique terminal boards
-        size_t scoreEnds      = 0;     // unique terminal positions ended by a pass (score())
-        size_t bensonEnds     = 0;     // unique terminal positions ended by Benson adjudication
         size_t violations     = 0;     // opponent moves escaping the witness -- must be 0
     };
 
@@ -330,8 +324,8 @@ struct RefRetroMarkov {
     // qualifying move into a state already in the witness is preferred over a new state.
     // Neither is guaranteed minimal -- finding the smallest witness is a much harder problem.
     //
-    // Illegal moves (suicide: the player doesn't switch) are not terminals and are ignored; occupied, ko and
-    // Benson points are skipped as in build().
+    // Illegal moves (suicide: the player doesn't switch) are not terminals and are ignored; occupied and ko
+    // points are skipped as in build().
     WitnessStats minimalRebuild(int prover = 0, bool greedyShare = false) const {
         WitnessStats st{};
         const size_t S = keys.size();
@@ -354,13 +348,12 @@ struct RefRetroMarkov {
         std::vector<u8> in(S, 0);
         std::vector<u32> queue{0};
         in[0] = 1;
-        std::unordered_map<u64, bool> terminals{}; // packed terminal position -> ended by Benson
-        std::unordered_map<u64, bool> termBoards{};
+        std::unordered_set<u64> terminals{}, termBoards{}; // packed terminal positions / boards
 
-        auto addTerminal = [&](const Game &c, bool benson) {
+        auto addTerminal = [&](const Game &c) {
             u64 k = Key::pack(c.raw());
-            terminals.emplace(k, benson);
-            termBoards.emplace(k & boardMask, true);
+            terminals.insert(k);
+            termBoards.insert(k & boardMask);
             st.edges++;
         };
         auto addState = [&](u32 j) {
@@ -375,7 +368,7 @@ struct RefRetroMarkov {
 
             if (s.player == prover) {
                 st.proverNodes++;
-                int bestMv = -2, bestJ = -1;
+                int bestJ = -1;
                 bool bestShared = false, termFound = false;
                 Game bestTerm{};
                 for (int mv = -1; mv < CELLS && !termFound; mv++) {
@@ -384,7 +377,7 @@ struct RefRetroMarkov {
                     PlayResult r;
                     if (!tryMove(g, mv, c, r)) continue;
                     if (!r.isOther()) {
-                        if (goodFor(prover, sign(r))) { termFound = true; bestTerm = c; bestMv = mv; }
+                        if (goodFor(prover, sign(r))) { termFound = true; bestTerm = c; }
                         continue;
                     }
                     long j = findIndex(c.raw());
@@ -395,9 +388,9 @@ struct RefRetroMarkov {
                     // winning move is as good as a drawing one for a non-loss certificate.
                     bool better = bestJ < 0 || (shared && !bestShared) ||
                                   (shared == bestShared && (st.winMode ? dist[j] < dist[bestJ] : false));
-                    if (better) { bestJ = (int)j; bestMv = mv; bestShared = shared; }
+                    if (better) { bestJ = (int)j; bestShared = shared; }
                 }
-                if (termFound) addTerminal(bestTerm, bestMv >= 0);
+                if (termFound) addTerminal(bestTerm);
                 else if (bestJ >= 0) addState((u32)bestJ);
                 else st.violations++; // should never happen: the value says a good move exists
             } else {
@@ -409,7 +402,7 @@ struct RefRetroMarkov {
                     if (!tryMove(g, mv, c, r)) continue; // suicide
                     if (!r.isOther()) {
                         if (goodFor(s.player, sign(r))) st.violations++; // opponent ends the game in its favour
-                        addTerminal(c, mv >= 0);
+                        addTerminal(c);
                         continue;
                     }
                     long j = findIndex(c.raw());
@@ -422,7 +415,6 @@ struct RefRetroMarkov {
         st.states         = queue.size();
         st.terminalStates = terminals.size();
         st.terminalBoards = termBoards.size();
-        for (auto &[k, benson] : terminals) (benson ? st.bensonEnds : st.scoreEnds)++;
 
         if (verbose) {
             printf("  witness (%s, %s%s): %zu states (%.3f%% of %zu) = %zu %s-to-move + %zu %s-to-move, "
@@ -430,9 +422,8 @@ struct RefRetroMarkov {
                    prover == 1 ? "black" : "white", st.winMode ? "forced win" : "non-loss",
                    greedyShare ? ", greedy sharing" : "", st.states, 100.0 * st.states / S, S, st.proverNodes,
                    prover == 1 ? "B" : "W", st.opponentNodes, prover == 1 ? "W" : "B", st.edges);
-            printf("    terminals: %zu unique positions (%zu by score, %zu by Benson), %zu unique boards | "
-                   "violations %zu\n",
-                   st.terminalStates, st.scoreEnds, st.bensonEnds, st.terminalBoards, st.violations);
+            printf("    terminals: %zu unique positions, %zu unique boards | violations %zu\n", st.terminalStates,
+                   st.terminalBoards, st.violations);
             fflush(stdout);
         }
         return st;

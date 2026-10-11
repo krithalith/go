@@ -17,7 +17,6 @@
 //               unmoves(c) as (s, mv);
 //             - no un-move is listed twice; on full domains the number of
 //               un-moves equals the number of game-continuing moves.
-// Build default (Benson on) and with -DREF_USE_BENSON=false.
 // ---------------------------------------------------------------------------
 
 static int g_pass = 0, g_fail = 0;
@@ -65,7 +64,6 @@ static void run(u64 samples = 0) {
     using Key = RawKey<M, N>;
     constexpr int C = M * N;
     auto t0 = std::chrono::steady_clock::now();
-    F::bensonTable();
     // (Fast's legal / koPoints are checked against the definitions on every board below.)
     auto inDomain = [](const St &s) { return F::legal(s.b, s.w) && (s.ko < 0 || (F::koPoints(s) >> s.ko & 1)); };
 
@@ -172,7 +170,7 @@ static void run(u64 samples = 0) {
 }
 
 int main() {
-    printf("FastMarkov vs RefGameMarkov, USE_BENSON = %d\n", (int)USE_BENSON);
+    printf("FastMarkov vs RefGameMarkov\n");
     run<1, 2, 0.5f>();
     run<1, 5, 1.5f>();
     run<1, 6, 0.5f>();

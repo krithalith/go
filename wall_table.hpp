@@ -4,7 +4,7 @@
 //
 // Board: MxN. The last two rows hold a fixed WHITE wall (row M-2 full, row M-1
 // full except its two corners, the wall's eyes); only the (M-2)xN region above
-// it is played in. Rules are RefGameMarkov's without Benson, with one
+// it is played in. Rules are RefGameMarkov's, with one
 // restriction: white never fills an eye of the wall (black cannot: suicide).
 //
 // Stored: one value per WHITE-to-move state (region board, ko point or none),

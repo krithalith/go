@@ -13,9 +13,7 @@
 //  3. Regression: the value of the empty board and the number of states
 //     reachable from it, for small boards and several komi. (The values were
 //     first established by comparing with the original pass-counting game,
-//     NPass 3 with superko = DRAW, state by state; they are the same with and
-//     without Benson. The state counts differ: Benson ends some games earlier.)
-// Build default (Benson on) and with -DREF_USE_BENSON=false.
+//     NPass 3 with superko = DRAW, state by state.)
 // ---------------------------------------------------------------------------
 
 static int g_pass = 0, g_fail = 0;
@@ -82,7 +80,7 @@ struct Solver {
 };
 
 template <int M, int N, float K>
-static void expect(Val rootWant, size_t statesBenson, size_t statesPlain) {
+static void expect(Val rootWant, size_t states) {
     using G   = RefGameMarkov<M, N, K>;
     using Key = RawKey<M, N>;
     auto t0   = std::chrono::steady_clock::now();
@@ -110,9 +108,8 @@ static void expect(Val rootWant, size_t statesBenson, size_t statesPlain) {
             }
         }
     }
-    Val root      = sv.at(RawState<M, N>{});
-    size_t states = USE_BENSON ? statesBenson : statesPlain;
-    double secs   = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    Val root    = sv.at(RawState<M, N>{});
+    double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     char what[200];
     snprintf(what, sizeof(what), "%dx%d komi %4.1f: root %s (want %s), %zu states (want %zu), ko %zu set / %zu bad [%.1fs]",
              M, N, K, vs(root), vs(rootWant), sv.keys.size(), states, kos, koBad, secs);
@@ -128,8 +125,7 @@ static void unit() {
         RefGameMarkov<1, 3, 0.5f> g{};
         check("behind player's pass with no ko ends the game (scored)", g.play(PASS) == LOSS);
     }
-    {   // 1x5 with a black stone on (0,1): black ahead (5 - 0.5) but not Benson-alive (the
-        // 3-point region isn't vital), so no adjudication. Black's pass hands over; white's ends.
+    {   // 1x5 with a black stone on (0,1): black ahead (5 - 0.5). Black's pass hands over; white's ends.
         RefGameMarkov<1, 5, 0.5f> g{};
         g.b[0][1] = 1;
         g.player  = 1;
@@ -155,38 +151,38 @@ static void unit() {
 }
 
 int main() {
-    printf("RefGameMarkov, USE_BENSON = %d\n", (int)USE_BENSON);
+    printf("RefGameMarkov\n");
     unit();
     printf("\nReachable states, values and the ko rule\n");
-    expect<1, 2, 0.5f>(V_DRAW, 13, 13);
-    expect<1, 3, 0.5f>(V_WIN, 13, 15);
-    expect<1, 3, 1.5f>(V_WIN, 13, 15);
-    expect<1, 4, 0.5f>(V_WIN, 61, 63);
-    expect<1, 4, 2.5f>(V_WIN, 61, 63);
-    expect<1, 5, 0.5f>(V_DRAW, 193, 197);
-    expect<1, 5, 1.5f>(V_DRAW, 194, 198);
-    expect<1, 5, 3.5f>(V_DRAW, 194, 198);
-    expect<1, 6, 0.5f>(V_DRAW, 597, 603);
-    expect<1, 6, 2.5f>(V_DRAW, 601, 607);
-    expect<1, 7, 0.5f>(V_DRAW, 1775, 1785);
-    expect<1, 7, 1.5f>(V_DRAW, 1778, 1788);
-    expect<2, 2, 0.5f>(V_DRAW, 81, 85);
-    expect<2, 2, 1.5f>(V_DRAW, 81, 85);
-    expect<2, 3, 0.5f>(V_DRAW, 701, 795);
-    expect<2, 3, 1.5f>(V_DRAW, 717, 811);
-    expect<2, 3, 2.5f>(V_DRAW, 731, 825);
-    expect<2, 3, 3.5f>(V_DRAW, 733, 827);
-    expect<2, 4, 0.5f>(V_WIN, 6845, 7319);
-    expect<2, 4, 1.5f>(V_WIN, 6917, 7391);
-    expect<2, 4, 2.5f>(V_WIN, 7041, 7515);
-    expect<2, 4, 7.5f>(V_WIN, 7121, 7595);
-    expect<3, 3, 0.5f>(V_WIN, 20373, 22647);
-    expect<3, 3, 2.5f>(V_WIN, 21090, 23366);
-    expect<3, 3, 8.5f>(V_WIN, 21483, 23759);
-    expect<3, 3, 9.5f>(V_LOSS, 1, 24380);
-    expect<3, 4, 0.5f>(V_WIN, 584173, 612893);
-    expect<3, 4, 2.5f>(V_WIN, 596231, 624361);
-    expect<3, 4, 4.5f>(V_DRAW, 606725, 633341);
+    expect<1, 2, 0.5f>(V_DRAW, 13);
+    expect<1, 3, 0.5f>(V_WIN, 15);
+    expect<1, 3, 1.5f>(V_WIN, 15);
+    expect<1, 4, 0.5f>(V_WIN, 63);
+    expect<1, 4, 2.5f>(V_WIN, 63);
+    expect<1, 5, 0.5f>(V_DRAW, 197);
+    expect<1, 5, 1.5f>(V_DRAW, 198);
+    expect<1, 5, 3.5f>(V_DRAW, 198);
+    expect<1, 6, 0.5f>(V_DRAW, 603);
+    expect<1, 6, 2.5f>(V_DRAW, 607);
+    expect<1, 7, 0.5f>(V_DRAW, 1785);
+    expect<1, 7, 1.5f>(V_DRAW, 1788);
+    expect<2, 2, 0.5f>(V_DRAW, 85);
+    expect<2, 2, 1.5f>(V_DRAW, 85);
+    expect<2, 3, 0.5f>(V_DRAW, 795);
+    expect<2, 3, 1.5f>(V_DRAW, 811);
+    expect<2, 3, 2.5f>(V_DRAW, 825);
+    expect<2, 3, 3.5f>(V_DRAW, 827);
+    expect<2, 4, 0.5f>(V_WIN, 7319);
+    expect<2, 4, 1.5f>(V_WIN, 7391);
+    expect<2, 4, 2.5f>(V_WIN, 7515);
+    expect<2, 4, 7.5f>(V_WIN, 7595);
+    expect<3, 3, 0.5f>(V_WIN, 22647);
+    expect<3, 3, 2.5f>(V_WIN, 23366);
+    expect<3, 3, 8.5f>(V_WIN, 23759);
+    expect<3, 3, 9.5f>(V_LOSS, 24380);
+    expect<3, 4, 0.5f>(V_WIN, 612893);
+    expect<3, 4, 2.5f>(V_WIN, 624361);
+    expect<3, 4, 4.5f>(V_DRAW, 633341);
     printf("\nSUMMARY: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

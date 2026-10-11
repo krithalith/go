@@ -2,9 +2,8 @@
 // state of the board (every k-th board with -k), whenever a table claims a winner the solution
 // must agree. Also reports how many states each kind of table decides.
 //   g++ -std=c++20 -O3 -march=native -fopenmp -DRM=5 -DRN=5 -DKOMI=2.5f wall_bound_check.cpp -o wbc
-//   ./wbc -B -r /data/go/auto [-O overhang-table-dump] [-k 20]
-// Without -r it solves the board densely first (small boards). -a adds the Benson bonus (needs
-// a build with Benson).
+//   ./wbc -r /data/go/auto [-O overhang-table-dump] [-k 20]
+// Without -r it solves the board densely first (small boards). -a adds the Benson bonus.
 #include "ref_retro_dense.hpp"
 #include "wall_bound.hpp"
 
@@ -24,34 +23,23 @@ int main(int argc, char **argv) {
     using St = D::St;
     std::string readPath;
     const char *overFile = nullptr;
-    bool anyBenson = false, bonus = false;
+    bool bonus = false;
     long long stride = 1;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-r") && i + 1 < argc) readPath = argv[++i];
         else if (!strcmp(argv[i], "-O") && i + 1 < argc) overFile = argv[++i];
         else if (!strcmp(argv[i], "-k") && i + 1 < argc) stride = atoll(argv[++i]);
-        else if (!strcmp(argv[i], "-B")) anyBenson = true;
         else if (!strcmp(argv[i], "-a")) bonus = true;
         else { fprintf(stderr, "unknown option %s\n", argv[i]); return 2; }
     }
-    printf("wall bound check %dx%d komi %.1f (Benson %d)%s\n", RM, RN, KOMI, (int)USE_BENSON, bonus && USE_BENSON ? ", with the Benson bonus" : "");
-    if constexpr (USE_BENSON) D::Fast::bensonTable();
+    printf("wall bound check %dx%d komi %.1f%s\n", RM, RN, KOMI, bonus ? ", with the Benson bonus" : "");
     D d;
     d.verbose = false;
     if (!readPath.empty()) {
         std::string name = D::autoDumpName();
         if (readPath.size() >= 5 && readPath.compare(readPath.size() - 5, 5, "/auto") == 0) readPath = readPath.substr(0, readPath.size() - 4) + name;
         else if (readPath.back() == '/') readPath += name;
-        if (anyBenson) {
-            char mine[16], other[16];
-            snprintf(mine, sizeof mine, "-benson%d-", (int)USE_BENSON);
-            snprintf(other, sizeof other, "-benson%d-", (int)!USE_BENSON);
-            FILE *fp  = fopen(readPath.c_str(), "rb");
-            size_t at = readPath.rfind(mine);
-            if (fp) fclose(fp);
-            else if (at != std::string::npos) readPath.replace(at, strlen(mine), other);
-        }
-        if (!d.loadValues(readPath.c_str(), anyBenson)) return 1;
+        if (!d.loadValues(readPath.c_str())) return 1;
         printf("  loaded %s\n", readPath.c_str());
     } else d.solve();
 

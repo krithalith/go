@@ -25,12 +25,6 @@ struct int2 {
 static constexpr int2 NO_KO = {-1, -1};                      // TODO: unscope vars...
 inline constexpr int2 PASS  = {-1, -1};                      // Any off-board move is a pass.
 
-// Benson: moves inside either colour's Benson region are illegal, and a position where either
-// side's Benson area decides the game is adjudicated. Override with -DREF_USE_BENSON=false.
-#ifndef REF_USE_BENSON
-#define REF_USE_BENSON true
-#endif
-inline constexpr bool USE_BENSON = REF_USE_BENSON;
 //enum PlayResult { OTHER = 2, WIN = 1, DRAW = 0, LOSS = -1 }; // TODO: Add notion of unperturbed game.
 
 enum class PlayResultKind { OTHER = 2, WIN = 1, DRAW = 0, LOSS = -1 };

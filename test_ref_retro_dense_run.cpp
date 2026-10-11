@@ -1,10 +1,10 @@
 // DenseRetro driver.
 //   g++ -std=c++20 -O3 -march=native -fopenmp -DRM=4 -DRN=5 -DKOMI=0.5f test_ref_retro_dense_run.cpp -o out
-//   ./out [options]         (add -DREF_USE_BENSON=false for the no-Benson game)
+//   ./out [options]
 // Options:
 //   -d FILE     after solving, dump every state's value to FILE (2 bits per state, see dumpValues()).
 //               A last path component "auto" (or a path ending in '/') is replaced by a name with all
-//               parameters, e.g. -d /data/go/auto -> /data/go/markov-5x5-komi0.5-benson1-densesym1-wdl2.bin
+//               parameters, e.g. -d /data/go/auto -> /data/go/markov-5x5-komi0.5-benson0-densesym1-wdl2.bin
 //   -r FILE     don't solve: build the index and read the values from a dump made with -d
 //               (same "auto" rule, so -r /data/go/auto finds the file -d /data/go/auto wrote).
 //   -R K        K random certificates from the empty board (seeds 1..K): one random winning move
@@ -21,9 +21,6 @@
 //               smaller certificate, but if DEPTH is below the true distance to the end the search
 //               fails exhaustively first (possibly very slowly) and restarts 25% deeper.
 //   -n CAP      stop a -G search after CAP proven states (default 2000000000, about 16 GB of table).
-//   -B          with -r: accept a dump made with the other Benson setting (the values of all states
-//               are the same; with Benson the game just ends earlier). -r dir/auto then looks for
-//               the other setting's file name if this one's does not exist.
 //   -O          skip the opening move maps.
 #include "ref_retro_dense.hpp"
 #include <cstring>
@@ -52,7 +49,7 @@ int main(int argc, char **argv) {
         return s;
     };
     std::string dumpStr, readStr;
-    bool maps = true, anyBenson = false;
+    bool maps = true;
     int randomCerts = 0, smallCerts = 0, heuristic = 2;
     unsigned long long cap = 2000000000ULL, depthCap = 0;
     std::vector<int> startMoves;
@@ -65,7 +62,6 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "-G") && i + 1 < argc) smallCerts = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-H") && i + 1 < argc) heuristic = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-n") && i + 1 < argc) cap = strtoull(argv[++i], nullptr, 10);
-        else if (!strcmp(argv[i], "-B")) anyBenson = true;
         else if (!strcmp(argv[i], "-L") && i + 1 < argc) depthCap = strtoull(argv[++i], nullptr, 10);
         else if (!strcmp(argv[i], "-S") && i + 1 < argc) {
             startText = argv[++i];
@@ -82,22 +78,13 @@ int main(int argc, char **argv) {
     if (dumpPath) dumpStr = resolve(dumpPath), dumpPath = dumpStr.c_str();
     if (readPath) {
         readStr = resolve(readPath);
-        if (anyBenson) { // fall back to the other setting's automatic name
-            char mine[16], other[16];
-            snprintf(mine, sizeof mine, "-benson%d-", (int)USE_BENSON);
-            snprintf(other, sizeof other, "-benson%d-", (int)!USE_BENSON);
-            FILE *f  = fopen(readStr.c_str(), "rb");
-            size_t at = readStr.rfind(mine);
-            if (f) fclose(f);
-            else if (at != std::string::npos) readStr.replace(at, strlen(mine), other);
-        }
         readPath = readStr.c_str();
     }
-    printf("DenseRetro %dx%d komi %.1f (Benson %d)\n", RM, RN, KOMI, (int)USE_BENSON);
+    printf("DenseRetro %dx%d komi %.1f\n", RM, RN, KOMI);
     D d;
     auto t0 = std::chrono::steady_clock::now();
     if (readPath) {
-        if (!d.loadValues(readPath, anyBenson)) return 1;
+        if (!d.loadValues(readPath)) return 1;
         auto a = d.absCounts();
         printf("  loaded %s: %llu states [%.1fs] | black wins %llu  draw %llu  white wins %llu\n", readPath,
                (unsigned long long)d.nStates,

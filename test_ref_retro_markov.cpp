@@ -13,7 +13,7 @@
 
 int main(int argc, char **argv) {
     using R = RefRetroMarkov<RM, RN, KOMI>;
-    printf("RefRetroMarkov %dx%d komi %.1f (Benson %d)\n", RM, RN, KOMI, (int)USE_BENSON);
+    printf("RefRetroMarkov %dx%d komi %.1f\n", RM, RN, KOMI);
     auto t0 = std::chrono::steady_clock::now();
     R retro;
     retro.build();

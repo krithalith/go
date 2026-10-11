@@ -1,42 +1,27 @@
 #pragma once
 #include "core.hpp"
-#include "benson_fast.hpp"
 
 // ============================================================================
-// RefGameMarkov: the "hyper-Markovian" game. Same stones, captures, suicide
-// ban, simple ko, area scoring, fractional komi and optional Benson (core.hpp
-// USE_BENSON) as RefGame, but with no pass counter, no koPassed bit and no
-// history. State = (board, koP, player); raw() reports pass = koPassed = 0.
+// RefGameMarkov: the reference definition of the game, written to be read.
 //
-// Pass rule (the only difference from RefGame, NPass = 3):
-//   - ko active:                   pass clears the ko and hands over the move.
-//   - no ko, passer ahead on score: pass hands over the move.
+// State = (board, koP, player). Stones, captures, no suicide, simple ko, area
+// scoring (stones + empty regions touching only one colour), fractional komi
+// (no ties). Repeating a position is a draw (that is for the solvers: the game
+// itself has no history).
+//
+// Pass:
+//   - ko active:                    pass clears the ko and hands over the move;
+//   - no ko, passer ahead on score: pass hands over the move;
 //   - no ko, passer behind:         the game ends, scored as it stands.
 // So the game ends when the player to move is behind, there is no ko, and they
-// pass -- in particular when they have no other move.
-// With Benson, a pass checks adjudication FIRST (like every other move): an
-// adjudicated board ends with the adjudicated result, not the plain score.
-// (Adjudicated boards are never reached by play -- the move creating one ends
-// the game -- but the ordering makes the game consistent on every state: with
-// it, the Benson and no-Benson games give identical values everywhere.)
+// pass -- in particular when they have no other move. The ahead player's pass
+// is a genuine waiting move (seki, positions where every stone move hurts).
 //
-// Why this is the same game as RefGame (NPass = 3 with the koPassed bit), in
-// value: a pass-1 state after a ko-buffer pass behaves exactly like a pass-0
-// state with no ko (the opponent can't end it by passing back), and a pass-2
-// state exactly like a pass-1 state (the next pass ends it). What's left is
-// "pass 1 = the mover may end the game by passing". The mover there ends it
-// iff that wins for them, i.e. iff the previous passer was behind -- so a
-// behind player's pass is effectively the end, and an ahead player's pass just
-// gives the opponent the move with ending off the table for them (ending would
-// lose). That is the rule above, with no counter needed.
+// Ko: a stone on x sets koP = c iff it captured exactly one stone, on c, and x
+// is a lone stone whose only liberty is c (so the immediate recapture would
+// restore the previous board).
 //
-// The ahead player's pass can't be dropped ("pass only with ko" is a different
-// game): it is a genuine waiting move in seki and other positions where every
-// stone move hurts the player who is ahead.
-//
-// Ko rule (identical to RefGame's recapture-simulation rule, stated as shape):
-// a stone on x sets koP = c iff it captured exactly one stone, on c, and x is
-// a lone stone whose only liberty is c.
+// raw() reports RawState's pass = koPassed = 0.
 // ============================================================================
 template <int M_ = 2, int N_ = M_, float Komi_ = 0.5f>
 struct RefGameMarkov {
@@ -45,28 +30,13 @@ struct RefGameMarkov {
     static constexpr float Komi = Komi_;
     static_assert(Komi != (float)(int)Komi, "RefGameMarkov needs fractional komi (no ties)");
 
-    Board<M, N> b{}, bensonBlack{}, bensonWhite{};
-    int player         = 1;
-    int2 koP           = NO_KO;
-    int bensonBlackCnt = 0;
-    int bensonWhiteCnt = 0;
+    Board<M, N> b{};
+    int player = 1;
+    int2 koP   = NO_KO;
 
     RawState<M, N> raw() const { return RawState<M, N>{b, koP, player, 0, 0}; }
 
-    // Benson regions depend only on the board, so recompute both.
-    static RefGameMarkov fromRaw(const RawState<M, N> &s) {
-        RefGameMarkov g{};
-        g.b      = s.board;
-        g.player = s.player;
-        g.koP    = s.koP;
-        if constexpr (USE_BENSON) {
-            g.bensonBlack    = bensonRegionFast(g.b.binGet(1));
-            g.bensonWhite    = bensonRegionFast(g.b.binGet(2));
-            g.bensonBlackCnt = g.bensonBlack.countColor(1);
-            g.bensonWhiteCnt = g.bensonWhite.countColor(1);
-        }
-        return g;
-    }
+    static RefGameMarkov fromRaw(const RawState<M, N> &s) { return RefGameMarkov{s.board, s.player, s.koP}; }
 
     static inline std::vector<int2> neighbors(int2 p) {
         std::vector<int2> n{};
@@ -124,7 +94,7 @@ struct RefGameMarkov {
     // (illegal moves return before the player switches; the game may be perturbed by a suicide).
     PlayResult play(int2 p) {
         auto curLoss = player == 1 ? LOSS : WIN;
-        bool ends    = false; // a pass with no ko by the player who is behind (decided after Benson)
+        bool ends    = false; // a pass with no ko by the player who is behind
 
         if (p.m < 0 || p.m >= M || p.n < 0 || p.n >= N) {
             ends   = koP == NO_KO && !moverAhead();
@@ -132,8 +102,6 @@ struct RefGameMarkov {
             koP    = NO_KO;
         } else if (b[p] || p == koP) {
             return curLoss; // occupied or ko point, game unperturbed
-        } else if (USE_BENSON && (bensonWhite[p] || bensonBlack[p])) {
-            return curLoss; // inside a Benson region, game unperturbed
         } else {
             b[p]         = player;
             int captured = 0;
@@ -160,17 +128,6 @@ struct RefGameMarkov {
             player = 3 - player;
         }
 
-        if constexpr (USE_BENSON) {
-            if (player == 1) { // white just moved (or passed)
-                bensonWhite    = bensonRegionFast(b.binGet(2));
-                bensonWhiteCnt = bensonWhite.countColor(1);
-            } else {
-                bensonBlack    = bensonRegionFast(b.binGet(1));
-                bensonBlackCnt = bensonBlack.countColor(1);
-            }
-            if (bensonBlackCnt > Komi + (M * N - bensonBlackCnt)) return WIN;
-            if (bensonWhiteCnt + Komi > (M * N - bensonWhiteCnt)) return LOSS;
-        }
         if (ends) return score();
         return OTHER;
     }

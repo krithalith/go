@@ -20,7 +20,6 @@
 // (every legal board x player x {NO_KO, shape ko points}, see
 // FastMarkov::legal / koMask) modulo board symmetry, with a dense state index and
 // a few bits per state. Built to scale to 5x5 (~109B states) in ~90 GB.
-// Benson (USE_BENSON) uses FastMarkov's 2^C table.
 //
 // THREADS. Compile with -fopenmp to run the index build, init and every level
 // in parallel (without it, the same code runs sequentially). Work is split by
@@ -598,10 +597,6 @@ struct DenseRetro {
             printf("  threads: 1 (compiled without OpenMP)\n");
 #endif
         }
-        if constexpr (USE_BENSON) {
-            Fast::bensonTable();
-            if (verbose) { printf("  Benson table [%.1fs]\n", secs()); fflush(stdout); }
-        }
         buildIndex();
         if (verbose) {
             printf("  index: %llu boards, %llu ko states, %llu states, %zu ko tiers | %.1f MB index, %.1f MB values"
@@ -826,6 +821,8 @@ struct DenseRetro {
     // ko states tier by tier; indexOf() maps any state to its index). Layout:
     //   header (64 bytes): "DENSEV1\0", u32 M, u32 N, float komi, u32 benson, u64 nBoards,
     //                      u64 nStates, u64 nKo, 16 bytes zero
+    //           (benson is always 0: the game has no Benson rule. Dumps from older builds with
+    //           benson 1 are of a different game and are refused.)
     //   values: 2 bits per state, 4 per byte, state i in bits 2*(i%4).. of byte i/4:
     //           0 = draw, 1 = the player to move wins, 2 = the player to move loses.
     // Tag of the state order ("dense symmetric", version 1): canonical boards by (canonical black
@@ -833,12 +830,12 @@ struct DenseRetro {
     // the index layout ever changes, so old dumps can't be read against a new order by accident.
     static constexpr const char *INDEX_TAG = "densesym1";
     // Default dump file name with every compile-time parameter in it, e.g.
-    //   markov-5x5-komi0.5-benson1-densesym1-wdl2.bin
-    // (wdl2 = 2 bits per state: draw / mover wins / mover loses).
+    //   markov-5x5-komi0.5-benson0-densesym1-wdl2.bin
+    // (wdl2 = 2 bits per state: draw / mover wins / mover loses; benson0 kept so that the names
+    // match the dumps made before Benson left the game).
     static std::string autoDumpName() {
         char buf[128];
-        snprintf(buf, sizeof buf, "markov-%dx%d-komi%g-benson%d-%s-wdl2.bin", M, N, (double)Komi, (int)USE_BENSON,
-                 INDEX_TAG);
+        snprintf(buf, sizeof buf, "markov-%dx%d-komi%g-benson0-%s-wdl2.bin", M, N, (double)Komi, INDEX_TAG);
         return buf;
     }
 
@@ -846,7 +843,7 @@ struct DenseRetro {
         char magic[8] = {'D', 'E', 'N', 'S', 'E', 'V', '1', 0};
         u32 m = M, n = N;
         float komi = Komi;
-        u32 benson = USE_BENSON;
+        u32 benson = 0;
         u64 nBoards = 0, nStates = 0, nKo = 0;
         u64 pad[2] = {0, 0};
     };
@@ -878,20 +875,16 @@ struct DenseRetro {
         fclose(f);
         return true;
     }
-    // Build the index and load a dump (instead of solve()). anyBenson: also accept a dump made
-    // with the other Benson setting (every state has the same value with and without Benson, and
-    // the state order does not depend on it; only the game ends earlier with Benson).
-    bool loadValues(const char *path, bool anyBenson = false) {
-        if constexpr (USE_BENSON) Fast::bensonTable();
+    // Build the index and load a dump (instead of solve()).
+    bool loadValues(const char *path) {
         buildIndex();
         FILE *f = fopen(path, "rb");
         if (!f) { perror(path); return false; }
         DumpHeader h, want;
         want.nBoards = nBoards, want.nStates = nStates, want.nKo = nKo;
         bool got = fread(&h, sizeof h, 1, f) == 1;
-        if (got && anyBenson) h.benson = want.benson;
         if (!got || memcmp(&h, &want, sizeof h) != 0) {
-            fprintf(stderr, "%s: header does not match this board / komi / Benson setting\n", path);
+            fprintf(stderr, "%s: header does not match this board / komi (or is an old benson1 dump)\n", path);
             fclose(f);
             return false;
         }

@@ -1,10 +1,13 @@
 // Forward proof search (df-pn) with switchable adjudication.
 //   g++ -std=c++20 -O3 -march=native -fopenmp -DRM=5 -DRN=5 -DKOMI=2.5f forward_solve.cpp -o fsolve
-//   ./fsolve -S 1,2 -w -r /data/go/auto -B
-// Build with -DREF_USE_BENSON=false for the game without Benson adjudication.
+//   ./fsolve -S 1,2 -b -w -r /data/go/auto
+// The game is the plain one (RefGameMarkov); Benson and the wall tables are optional
+// adjudications, i.e. optimizations of the search, checked like everything else with -r / -V.
 // Options:
 //   -S MOVES  start from the position after these moves (row,col from 0, or pass; black first)
 //   -p P      prover: 1 = black (default), 2 = white, 0 = black first and white if black fails
+//   -b        adjudicate with Benson: a side whose Benson area alone beats the rest wins
+//             (benson_table.hpp; a 2^C table, 128 MB for 5x5)
 //   -w        adjudicate with the region + wall table on every side that fits, both colours
 //   -W FILE   read that table from a wall_table -d dump instead of solving it at start (square boards)
 //   -o        adjudicate with the OVERHANGING wall table: a region one row deeper, only one wall
@@ -16,7 +19,7 @@
 //   -e EPS    threshold growth (default 0.25)
 //   -n NODES  stop after about this many nodes
 //   -r FILE   check every proof, disproof and adjudication against a dense solution
-//             (test_ref_retro_dense_run -d; "dir/auto" as there; -B accepts the other Benson setting)
+//             (test_ref_retro_dense_run -d; "dir/auto" as there)
 //   -V        solve the board densely first and check against that (small boards)
 #include "ref_retro_dense.hpp"
 #include "forward_solve.hpp"
@@ -55,7 +58,7 @@ int main(int argc, char **argv) {
     int prover = 1, ttBits = 24;
     bool over = false;
     const char *overFile = nullptr;
-    bool wall = false, bonus = false, anyBenson = false, dense = false, lazy = false;
+    bool benson = false, wall = false, bonus = false, dense = false, lazy = false;
     const char *wallFile = nullptr;
     double eps           = 0.25;
     unsigned long long limit = ~0ULL;
@@ -69,13 +72,13 @@ int main(int argc, char **argv) {
                 else { fprintf(stderr, "-S: bad move '%s'\n", tok); return 2; }
             }
         } else if (!strcmp(argv[i], "-p") && i + 1 < argc) prover = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-b")) benson = true;
         else if (!strcmp(argv[i], "-w")) wall = true;
         else if (!strcmp(argv[i], "-W") && i + 1 < argc) wall = true, wallFile = argv[++i];
         else if (!strcmp(argv[i], "-a")) bonus = true;
         else if (!strcmp(argv[i], "-o")) over = true;
         else if (!strcmp(argv[i], "-O") && i + 1 < argc) over = true, overFile = argv[++i];
         else if (!strcmp(argv[i], "-l")) lazy = true;
-        else if (!strcmp(argv[i], "-B")) anyBenson = true;
         else if (!strcmp(argv[i], "-V")) dense = true;
         else if (!strcmp(argv[i], "-t") && i + 1 < argc) ttBits = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-e") && i + 1 < argc) eps = atof(argv[++i]);
@@ -83,8 +86,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "-r") && i + 1 < argc) readPath = argv[++i];
         else { fprintf(stderr, "unknown option %s (see the top of the source)\n", argv[i]); return 2; }
     }
-    printf("Forward solve %dx%d komi %.1f (Benson %d), from %s\n", RM, RN, KOMI, (int)USE_BENSON, startText.c_str());
-    if constexpr (USE_BENSON) F::Fast::bensonTable();
+    printf("Forward solve %dx%d komi %.1f, from %s\n", RM, RN, KOMI, startText.c_str());
+    if (benson || bonus) BensonTable<RM, RN>::table();
 
     // Start position.
     St start{0, 0, -1, 1};
@@ -108,16 +111,7 @@ int main(int argc, char **argv) {
         std::string name = D::autoDumpName();
         if (readPath.size() >= 5 && readPath.compare(readPath.size() - 5, 5, "/auto") == 0) readPath = readPath.substr(0, readPath.size() - 4) + name;
         else if (readPath.back() == '/') readPath += name;
-        if (anyBenson) {
-            char mine[16], other[16];
-            snprintf(mine, sizeof mine, "-benson%d-", (int)USE_BENSON);
-            snprintf(other, sizeof other, "-benson%d-", (int)!USE_BENSON);
-            FILE *fp  = fopen(readPath.c_str(), "rb");
-            size_t at = readPath.rfind(mine);
-            if (fp) fclose(fp);
-            else if (at != std::string::npos) readPath.replace(at, strlen(mine), other);
-        }
-        if (!d.loadValues(readPath.c_str(), anyBenson)) return 1;
+        if (!d.loadValues(readPath.c_str())) return 1;
         printf("  checking against %s\n", readPath.c_str());
         haveTruth = true;
     } else if (dense) {
@@ -140,7 +134,6 @@ int main(int argc, char **argv) {
         if (!(useC = wbC.init(overFile))) return 1;
         if (RM != RN) useD = wbD.init(nullptr);
     }
-    if (bonus && !USE_BENSON) printf("  (-a ignored: this build has no Benson)\n");
 
     F f;
     f.resizeTable(ttBits);
@@ -152,19 +145,24 @@ int main(int argc, char **argv) {
             PlayResult r = d.resultOf(s);
             return r.isWin() ? 1 : r.isLoss() ? -1 : 0;
         };
-    unsigned long long byWall = 0;
-    if (wall || over)
-        f.adjudicate = [&](const St &s) { // the deepest regions first
-            int a = useC ? wbC.decide(s, bonus) : 0;
+    const bool adjudicate = benson || wall || over;
+    if (adjudicate)
+        f.adjudicate = [&](const St &s) { // Benson (cheap) first, then the deepest regions first
+            int a = benson ? BensonTable<RM, RN>::decide<KOMI>(s.b, s.w) : 0;
+            if (!a && useC) a = wbC.decide(s, bonus);
             if (!a && useD) a = wbD.decide(s, bonus);
             if (!a && useA) a = wbA.decide(s, bonus);
             if (!a && useB) a = wbB.decide(s, bonus);
-            byWall += a != 0;
             return a;
         };
-    printf("  adjudication: %s%s%s | table 2^%d entries (%.1f GB), eps %.2f\n", USE_BENSON ? "Benson" : "none",
-           wall && over ? " + wall tables (plain and overhanging)" : over ? " + overhanging wall table" : wall ? " + wall table" : "",
-           (wall || over) && bonus && USE_BENSON ? " + Benson area in the wall rows" : "", ttBits, 16.0 * ((size_t)1 << ttBits) / 1e9, eps);
+    std::string adj = benson ? "Benson" : "";
+    if (wall || over) {
+        adj += adj.empty() ? "" : " + ";
+        adj += wall && over ? "wall tables (plain and overhanging)" : over ? "overhanging wall table" : "wall table";
+        if (bonus) adj += " with the Benson area in the wall rows";
+    }
+    printf("  adjudication: %s | table 2^%d entries (%.1f GB), eps %.2f\n", adj.empty() ? "none" : adj.c_str(), ttBits,
+           16.0 * ((size_t)1 << ttBits) / 1e9, eps);
     if (haveTruth) {
         int t = f.verify(start);
         printf("  the solution says: %s\n", t > 0 ? "black wins" : t < 0 ? "white wins" : "draw");
@@ -184,7 +182,7 @@ int main(int argc, char **argv) {
                job.result == 1 ? "PROVEN, it wins" : job.result == 0 ? "DISPROVEN, it does not win" : "stopped at the node limit");
         printf("  nodes expanded      %llu  (%.0f per second, %.1fs)\n", s.nodes, s.nodes / std::max(s.seconds, 1e-9), s.seconds);
         printf("  children generated  %llu, of which %llu repeated the line\n", s.children, s.repetitions);
-        if (wall || over) printf("  adjudicated         %llu of %llu positions asked (%.2f%%)\n", s.adjudicated, s.adjCalls, 100.0 * s.adjudicated / std::max(1ULL, s.adjCalls));
+        if (adjudicate) printf("  adjudicated         %llu of %llu positions asked (%.2f%%)\n", s.adjudicated, s.adjCalls, 100.0 * s.adjudicated / std::max(1ULL, s.adjCalls));
         printf("  final results       %llu proofs, %llu disproofs; %llu disproofs held only on the line\n", s.proofs, s.disproofs, s.lineDisproofs);
         printf("  table               %llu entries used, %llu unresolved evicted, %llu not stored, %llu final results lost\n", s.entries, s.evicted, s.dropped, s.finalsLost);
         printf("  deepest line        %d\n", s.maxDepth);

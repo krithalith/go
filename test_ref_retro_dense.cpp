@@ -1,5 +1,6 @@
 #include "ref_retro_dense.hpp"
 #include "ref_retro_markov.hpp"
+#include "benson_table.hpp"
 #include <unordered_set>
 #include <unordered_map>
 #include <unistd.h>
@@ -20,7 +21,10 @@
 //     the kept move of every prover node and every opponent move stay inside
 //     the certificate or end the game as a prover win, the certificate is
 //     free of cycles (provable from the endings upwards), values unchanged.
-// Build default (Benson on) and with -DREF_USE_BENSON=false; -DDENSE_TEST_4X4 adds 4x4.
+//  6. Benson adjudication (benson_table.hpp, used by the forward search), in
+//     the same pass as 1: on every domain state where one side's Benson area
+//     alone beats the rest, that side wins (whoever is to move, any ko).
+// -DDENSE_TEST_4X4 adds 4x4.
 // ---------------------------------------------------------------------------
 
 static int g_pass = 0, g_fail = 0;
@@ -44,7 +48,7 @@ static void run(u64 koStatsUnique) {
     // 1. Index bijection over the whole domain (skipped when the domain is too big to list).
     if (C <= 12) {
         std::vector<char> hit(d.nStates, 0);
-        u64 total = 1, domain = 0, outOfRange = 0, symBad = 0;
+        u64 total = 1, domain = 0, outOfRange = 0, symBad = 0, bensonDecided = 0, bensonBad = 0;
         for (int i = 0; i < C; i++) total *= 3;
         for (u64 code = 0; code < total; code++) {
             Board<M, N> b{};
@@ -62,6 +66,12 @@ static void run(u64 koStatsUnique) {
                     u64 i  = d.indexOf(s);
                     if (i >= d.nStates) { outOfRange++; continue; }
                     hit[i] = 1;
+                    // 6. Benson adjudication against the solution.
+                    if (int a = BensonTable<M, N>::template decide<K>(bm, wm)) {
+                        bensonDecided++;
+                        PlayResult r = d.resultOf(typename D::St{bm, wm, k, p});
+                        bensonBad += !(a > 0 ? r.isWin() : r.isLoss());
+                    }
                     // Every symmetric image lands on the same index.
                     for (int g = 1; g < D::NSYM; g++) {
                         auto &sy = d.syms[g];
@@ -79,6 +89,9 @@ static void run(u64 koStatsUnique) {
                  "symmetry mismatches %llu", (unsigned long long)domain, (unsigned long long)d.nStates,
                  (unsigned long long)hits, (unsigned long long)outOfRange, (unsigned long long)symBad);
         check(what, hits == d.nStates && outOfRange == 0 && symBad == 0);
+        snprintf(what, sizeof(what), "Benson adjudication: decides %llu of %llu domain states, %llu against the solution",
+                 (unsigned long long)bensonDecided, (unsigned long long)domain, (unsigned long long)bensonBad);
+        check(what, bensonBad == 0);
     }
     {
         char what[200];
@@ -208,7 +221,7 @@ static void run(u64 koStatsUnique) {
 }
 
 int main() {
-    printf("DenseRetro vs RefRetroMarkov, USE_BENSON = %d\n", (int)USE_BENSON);
+    printf("DenseRetro vs RefRetroMarkov\n");
     // Unique (board, player, koP) state counts from ko_stats.cpp.
     run<1, 5, 0.5f>(144);
     run<1, 5, 1.5f>(144);

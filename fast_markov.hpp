@@ -1,6 +1,5 @@
 #pragma once
 #include "core.hpp"
-#include "benson_fast.hpp"
 
 // ============================================================================
 // FastMarkov: bitmask implementation of RefGameMarkov's moves and of their
@@ -15,11 +14,6 @@
 //
 // A state is (b, w, ko, player): black / white stone masks (bit m*N + n),
 // ko = cell index or -1, player to move 1 = black, 2 = white.
-//
-// Benson: bensonRegionFast() depends only on one colour's stones, so it is
-// tabulated once for every stone mask (2^C entries of 32 bits, 128 MB for
-// 5x5, built in parallel on first use if compiled with OpenMP). Region and
-// count lookups are then one memory access each.
 // ============================================================================
 template <int M_, int N_, float Komi_>
 struct FastMarkov {
@@ -91,44 +85,6 @@ struct FastMarkov {
     }
 
     // -------------------------------
-    //             BENSON
-    // -------------------------------
-
-    static const std::vector<Mask> &bensonTable() {
-        static const std::vector<Mask> table = [] {
-            std::vector<Mask> t;
-            if constexpr (USE_BENSON) {
-                t.resize((size_t)FULL + 1);
-#ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic, 4096)
-#endif
-                for (long long m = 0; m <= (long long)FULL; m++) {
-                    Board<M, N> bd{};
-                    for (int i = 0; i < C; i++) bd[i / N][i % N] = (m >> i) & 1;
-                    Board<M, N> r = bensonRegionFast(bd);
-                    Mask out      = 0;
-                    for (int i = 0; i < C; i++)
-                        if (r[i / N][i % N]) out |= 1u << i;
-                    t[m] = out;
-                }
-            }
-            return t;
-        }();
-        return table;
-    }
-    static Mask benson(Mask stones) {
-        if constexpr (!USE_BENSON) return 0;
-        return bensonTable()[stones];
-    }
-    // play()'s check after a move: black first, then white. Returns 1 / -1 (black wins / loses) or 0.
-    static int adjudicate(int bc, int wc) {
-        if constexpr (!USE_BENSON) return 0;
-        if (bc > Komi + (C - bc)) return 1;
-        if (wc + Komi > (C - wc)) return -1;
-        return 0;
-    }
-
-    // -------------------------------
     //         FORWARD (PLAY)
     // -------------------------------
 
@@ -139,30 +95,17 @@ struct FastMarkov {
     static void moves(const St &s, F &&f) {
         const int P = s.player, Q = 3 - P;
         const Mask own = P == 1 ? s.b : s.w, opp = P == 1 ? s.w : s.b, e = FULL & ~(s.b | s.w);
-        [[maybe_unused]] Mask bb = 0, bw = 0;
-        [[maybe_unused]] int bc = 0, wc = 0;
-        if constexpr (USE_BENSON) {
-            bb = benson(s.b), bw = benson(s.w);
-            bc = __builtin_popcount(bb), wc = __builtin_popcount(bw);
-        }
 
-        // Pass: Benson adjudication first (board unchanged), then it ends iff no ko and the passer
-        // is behind.
+        // Pass: ends the game iff there is no ko and the passer is behind.
         {
             St c{s.b, s.w, -1, Q};
-            int adj = adjudicate(bc, wc);
-            if (adj) {
-                if (!f(-1, adj > 0 ? WIN : LOSS, c)) return;
-            } else if (s.ko < 0 && (P == 1) != blackAhead(s.b, s.w)) {
-                if (!f(-1, blackAhead(s.b, s.w) ? WIN : LOSS, c)) return;
-            } else {
-                if (!f(-1, OTHER, c)) return;
-            }
+            bool ahead = blackAhead(s.b, s.w);
+            PlayResult r = s.ko < 0 && (P == 1) != ahead ? (ahead ? WIN : LOSS) : OTHER;
+            if (!f(-1, r, c)) return;
         }
 
         Mask cand = e;
         if (s.ko >= 0) cand &= ~(1u << s.ko);
-        if constexpr (USE_BENSON) cand &= ~(bb | bw);
         for (; cand; cand &= cand - 1) {
             Mask x = cand & -cand, own2 = own | x, e2 = e & ~x;
             Mask dead = opp & ~withLiberty(opp, e2);
@@ -172,15 +115,7 @@ struct FastMarkov {
             if (__builtin_popcount(dead) == 1 && (nbr(x) & own) == 0 && __builtin_popcount(nbr(x) & e3) == 1)
                 ko = __builtin_ctz(dead);
             St c = P == 1 ? St{own2, opp2, ko, Q} : St{opp2, own2, ko, Q};
-            PlayResult r = OTHER;
-            if constexpr (USE_BENSON) {
-                // Mover's region from the new board, the opponent's carried over from s.
-                int nb = P == 1 ? __builtin_popcount(benson(own2)) : bc;
-                int nw = P == 2 ? __builtin_popcount(benson(own2)) : wc;
-                int adj = adjudicate(nb, nw);
-                if (adj) r = adj > 0 ? WIN : LOSS;
-            }
-            if (!f(__builtin_ctz(x), r, c)) return;
+            if (!f(__builtin_ctz(x), OTHER, c)) return;
         }
     }
 
@@ -193,14 +128,9 @@ struct FastMarkov {
     static void unmoves(const St &s, F &&f) {
         const int P = s.player, Q = 3 - P; // Q made the last move
         const Mask qs = Q == 1 ? s.b : s.w, ps = Q == 1 ? s.w : s.b, e = FULL & ~(s.b | s.w);
-        [[maybe_unused]] int bc = 0, wc = 0, qc = 0;
-        if constexpr (USE_BENSON) {
-            bc = __builtin_popcount(benson(s.b)), wc = __builtin_popcount(benson(s.w));
-            qc = Q == 1 ? bc : wc;
-        }
 
         // Pass by Q (board unchanged).
-        if (s.ko < 0 && !adjudicate(bc, wc)) {
+        if (s.ko < 0) {
             if ((Q == 1) == blackAhead(s.b, s.w)) f(St{s.b, s.w, -1, Q}, -1);
             for (Mask k = koMask(ps, e); k; k &= k - 1) f(St{s.b, s.w, __builtin_ctz(k), Q}, -1);
         }
@@ -227,12 +157,6 @@ struct FastMarkov {
                 if (ko != s.ko) continue;
                 Mask pq = qs & ~x, pp = ps | restored;
                 if (!legal(pp, pq)) continue;
-                if constexpr (USE_BENSON) {
-                    Mask rp = benson(pp), rq = benson(pq);
-                    if ((rp | rq) & x) continue; // the move was illegal
-                    int pc = __builtin_popcount(rp);
-                    if (adjudicate(Q == 1 ? qc : pc, Q == 2 ? qc : pc)) continue; // the move ended the game
-                }
                 Mask pb = Q == 1 ? pq : pp, pw = Q == 1 ? pp : pq;
                 int xi  = __builtin_ctz(x);
                 f(St{pb, pw, -1, Q}, xi);

@@ -1,7 +1,7 @@
 // Wall-bound validator on a DenseRetro dump.
-//   g++ -std=c++20 -O3 -march=native -fopenmp -DRM=5 -DRN=5 -DKOMI=0.5f -DREF_USE_BENSON=0 wall_validate.cpp -o wallv
+//   g++ -std=c++20 -O3 -march=native -fopenmp -DRM=5 -DRN=5 -DKOMI=0.5f wall_validate.cpp -o wallv
 //   ./wallv -r /data/go/auto [-f N] [-e K] [-o FILE]
-//   (build with the same KOMI and REF_USE_BENSON as the dump; -r takes "auto" / "dir/auto" / "dir/")
+//   (build with the same KOMI as the dump; -r takes "auto" / "dir/auto" / "dir/")
 //
 // THE IDEA BEING TESTED. Split the board into a REGION (the first M-2 rows) and a 2-row strip.
 // Put an unconditionally alive opponent WALL in the strip: row M-2 full, row M-1 full except
@@ -121,7 +121,7 @@ static Table buildTable(const D &d) {
 static bool writeTable(const Table &t, const char *path) {
     FILE *f = fopen(path, "wb");
     if (!f) { perror(path); return false; }
-    fprintf(f, "WALLTABLE1 %d %d region %d komi %g benson %d entries %zu\n", M, N, RC, (double)KOMI, (int)USE_BENSON,
+    fprintf(f, "WALLTABLE1 %d %d region %d komi %g benson 0 entries %zu\n", M, N, RC, (double)KOMI,
             t.v[0].size() * 2);
     for (int wc = 0; wc < 2; wc++) {
         std::vector<u8> out(t.v[wc].size());
@@ -194,8 +194,7 @@ int main(int argc, char **argv) {
         return s;
     };
     char tname[128];
-    snprintf(tname, sizeof tname, "walltable-%dx%d-region%dx%d-komi%g-benson%d.bin", M, N, M - 2, N, (double)KOMI,
-             (int)USE_BENSON);
+    snprintf(tname, sizeof tname, "walltable-%dx%d-region%dx%d-komi%g-benson0.bin", M, N, M - 2, N, (double)KOMI);
     std::string path, outPath;
     u64 every = 1;
     int maxExamples = 5;
@@ -209,8 +208,7 @@ int main(int argc, char **argv) {
     if (path.empty()) { fprintf(stderr, "need -r FILE (a dump made with test_ref_retro_dense_run -d)\n"); return 2; }
     if (every < 1) every = 1;
 
-    printf("Wall-bound validation %dx%d komi %.1f (Benson %d): region %dx%d, %d sides, dump %s\n", M, N, KOMI,
-           (int)USE_BENSON, M - 2, N, NSIDE, path.c_str());
+    printf("Wall-bound validation %dx%d komi %.1f: region %dx%d, %d sides, dump %s\n", M, N, KOMI, M - 2, N, NSIDE, path.c_str());
     D d;
     d.verbose = false;
     auto t0   = std::chrono::steady_clock::now();
