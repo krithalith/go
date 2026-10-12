@@ -23,6 +23,11 @@
 // table, so they are for small boards.
 #include "wall_table.hpp"
 #include <cstring>
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
 
 #ifndef RM
 #define RM 5

@@ -36,6 +36,9 @@
 #include "fast_markov.hpp"
 #include "wall_table.hpp"
 #include "benson_table.hpp"
+#include <algorithm>
+#include <cstdio>
+#include <vector>
 
 template <int TM, int TN, int M, int N, float Komi>
 struct WallBound {

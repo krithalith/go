@@ -39,6 +39,11 @@
 //   -o FILE  also write the table (one byte per entry, see writeTable()) ; "auto" names it
 #include "ref_retro_dense.hpp"
 #include <cstring>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
 
 #ifndef RM
 #define RM 5

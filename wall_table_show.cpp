@@ -28,6 +28,11 @@
 #include "wall_table.hpp"
 #include <string>
 #include <array>
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
 
 #ifndef RM
 #define RM 6

@@ -47,6 +47,7 @@
 #include <immintrin.h>
 #ifdef _OPENMP
 #include <omp.h>
+#include <utility>
 #endif
 
 template <int M_, int N_, int BITS_ = 6>

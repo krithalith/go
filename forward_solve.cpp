@@ -27,6 +27,12 @@
 #include "forward_solve.hpp"
 #include "wall_bound.hpp"
 #include <pthread.h>
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
 
 #ifndef RM
 #define RM 5
@@ -99,7 +105,7 @@ int main(int argc, char **argv) {
         St next;
         F::Fast::moves(start, [&](int mv, PlayResult r, const St &c) {
             if (mv != want) return true;
-            ok = r.isOther(), next = c;
+            ok = r == OTHER, next = c;
             return false;
         });
         if (!ok) { fprintf(stderr, "-S: illegal move, or the game ends\n"); return 2; }
@@ -147,7 +153,7 @@ int main(int argc, char **argv) {
     if (haveTruth)
         f.verify = [&](const St &s) {
             PlayResult r = d.resultOf(s);
-            return r.isWin() ? 1 : r.isLoss() ? -1 : 0;
+            return r == WIN ? 1 : r == LOSS ? -1 : 0;
         };
     const bool adjudicate = benson || wall || over;
     if (adjudicate)

@@ -1,6 +1,10 @@
 #include "ref_game_markov.hpp"
 #include <chrono>
 #include <deque>
+#include <cstdio>
+#include <cstdlib>
+#include <unordered_map>
+#include <vector>
 
 // ---------------------------------------------------------------------------
 // RefGameMarkov tests. Self-contained: carries its own tiny retrograde solver
@@ -50,12 +54,12 @@ struct Solver {
                 G c          = g;
                 PlayResult r = c.play(mv == C ? PASS : int2{mv / N, mv % N});
                 if (c.player == g.player) continue; // illegal: play() returns before switching
-                if (r.isOther()) {
+                if (r == OTHER) {
                     preds[add(Key::pack(c.raw()))].push_back((u32)i);
                     cnt[i]++;
                 } else {
-                    if (r.isDraw()) { fprintf(stderr, "unexpected draw result\n"); exit(2); }
-                    if ((g.player == 1) == r.isWin()) winNow[i] = 1;
+                    if (r == DRAW) { fprintf(stderr, "unexpected draw result\n"); exit(2); }
+                    if ((g.player == 1) == (r == WIN)) winNow[i] = 1;
                 }
             }
         }
@@ -93,13 +97,13 @@ static void expect(Val rootWant, size_t states) {
         G g = G::fromRaw(Key::unpack(k));
         for (int mv = 0; mv < M * N; mv++) {
             G c = g;
-            if (!c.play({mv / N, mv % N}).isOther() || c.player == g.player) continue;
+            if (c.play({mv / N, mv % N}) != OTHER || c.player == g.player) continue;
             int2 want = NO_KO;
             for (auto np : G::neighbors({mv / N, mv % N})) {
                 if (c.b[np] != 0) continue;
                 G r   = c;
                 r.koP = NO_KO;
-                if (r.play(np).isOther() && r.player != c.player && r.b == g.b) want = np;
+                if (r.play(np) == OTHER && r.player != c.player && r.b == g.b) want = np;
             }
             kos += c.koP != NO_KO;
             if (c.koP != want && koBad++ < 3) {
@@ -130,7 +134,7 @@ static void unit() {
         g.b[0][1] = 1;
         g.player  = 1;
         auto r    = g.play(PASS);
-        check("ahead player's pass with no ko hands over the move", r.isOther() && g.player == 2);
+        check("ahead player's pass with no ko hands over the move", r == OTHER && g.player == 2);
         check("  ... then the (behind) opponent's pass ends it, ahead side wins", g.play(PASS) == WIN);
     }
     {   // 2x4: black captures one stone and the capturing stone is alone in atari -> ko.
@@ -145,7 +149,7 @@ static void unit() {
         check("ko shape: capturing one stone with a lone stone in atari sets koP there", m.koP == (int2{1, 1}));
         bool koSet = m.koP != NO_KO;
         auto rr    = m.play(PASS); // white passes under ko: clears ko, black to move, no end
-        check("pass under ko clears the ko and continues", koSet && rr.isOther() && m.koP == NO_KO && m.player == 1);
+        check("pass under ko clears the ko and continues", koSet && rr == OTHER && m.koP == NO_KO && m.player == 1);
     }
     // Exhaustive ko check: expect() (every stone move from every reachable state).
 }

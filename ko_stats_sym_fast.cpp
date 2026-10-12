@@ -35,6 +35,7 @@
 #include <vector>
 #include <array>
 #include <chrono>
+#include <algorithm>
 
 #ifndef RM
 #define RM 3

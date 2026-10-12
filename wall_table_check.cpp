@@ -10,6 +10,9 @@
 // that filling an eye changes a value somewhere.
 #include "ref_retro_dense.hpp"
 #include "wall_table.hpp"
+#include <cstdio>
+#include <cstring>
+#include <string>
 
 #ifndef RM
 #define RM 5
@@ -76,8 +79,8 @@ int main(int argc, char **argv) {
                                                    : D::St{b, (u32)wf, k, ownerToMove ? 2 : 1};
                             PlayResult r = d.resultOf(st);
                             // Region player wins / does not lose.
-                            bool wins   = wallBlack ? r.isLoss() : r.isWin();
-                            bool noLoss = wallBlack ? !r.isWin() : !r.isLoss();
+                            bool wins   = wallBlack ? r == LOSS : r == WIN;
+                            bool noLoss = wallBlack ? r != WIN : r != LOSS;
                             bool badLo = wins != lo.exceeds(l, komi), badHi = noLoss != hi.exceeds(h, komi);
                             loc[wallBlack][ownerToMove][0]++;
                             loc[wallBlack][ownerToMove][1] += badLo;

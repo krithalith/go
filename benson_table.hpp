@@ -1,5 +1,6 @@
 #pragma once
 #include "benson_fast.hpp"
+#include <vector>
 
 // ============================================================================
 // BensonTable: one colour's Benson area (unconditionally alive chains plus the

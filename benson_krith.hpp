@@ -1,5 +1,9 @@
 #pragma once
 #include "core.hpp"
+#include <cstdio>
+#include <cstdlib>
+#include <tuple>
+#include <vector>
 
 template <int M, int N>
 struct BensonChecker {

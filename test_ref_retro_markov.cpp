@@ -1,5 +1,8 @@
 // Usage: g++ -std=c++20 -O3 -DRM=4 -DRN=4 -DKOMI=0.5f test_ref_retro_markov.cpp -o out && ./out [pvPlies]
 #include "ref_retro_markov.hpp"
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 
 #ifndef RM
 #define RM 3
@@ -24,7 +27,7 @@ int main(int argc, char **argv) {
            std::chrono::duration<double>(t2 - t1).count());
     retro.minimalRebuild(0, false);
     retro.minimalRebuild(0, true);
-    if (retro.rootValue().isDraw()) { // draw: both sides hold a non-loss witness
+    if (retro.rootValue() == DRAW) { // draw: both sides hold a non-loss witness
         retro.minimalRebuild(2, false);
         retro.minimalRebuild(2, true);
     }

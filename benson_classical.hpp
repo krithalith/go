@@ -1,5 +1,7 @@
 #pragma once
 #include "core.hpp"
+#include <algorithm>
+#include <vector>
 
 // ============================================================================
 // Classical Benson's algorithm, implemented per the precise definition

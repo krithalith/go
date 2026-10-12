@@ -1,5 +1,7 @@
 #include "ref_retro_dense.hpp"
 #include "forward_solve.hpp"
+#include <cstdio>
+#include <vector>
 
 // ---------------------------------------------------------------------------
 // ForwardSolve vs DenseRetro. From random domain states, solve for both
@@ -30,7 +32,7 @@ static void run(int positions) {
     d.solve();
     auto truth = [&](const St &s) {
         PlayResult r = d.resultOf(s);
-        return r.isWin() ? 1 : r.isLoss() ? -1 : 0;
+        return r == WIN ? 1 : r == LOSS ? -1 : 0;
     };
 
     // Start positions: legal boards, random player, no ko; half with stones inside an area.

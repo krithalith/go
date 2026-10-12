@@ -1,5 +1,7 @@
 #pragma once
 #include "core.hpp"
+#include <cstdio>
+#include <vector>
 
 // ============================================================================
 // RefGameMarkov: the reference definition of the game, written to be read.
@@ -20,8 +22,6 @@
 // Ko: a stone on x sets koP = c iff it captured exactly one stone, on c, and x
 // is a lone stone whose only liberty is c (so the immediate recapture would
 // restore the previous board).
-//
-// raw() reports RawState's pass = koPassed = 0.
 // ============================================================================
 template <int M_ = 2, int N_ = M_, float Komi_ = 0.5f>
 struct RefGameMarkov {
@@ -34,7 +34,7 @@ struct RefGameMarkov {
     int player = 1;
     int2 koP   = NO_KO;
 
-    RawState<M, N> raw() const { return RawState<M, N>{b, koP, player, 0, 0}; }
+    RawState<M, N> raw() const { return RawState<M, N>{b, koP, player}; }
 
     static RefGameMarkov fromRaw(const RawState<M, N> &s) { return RefGameMarkov{s.board, s.player, s.koP}; }
 
@@ -87,7 +87,7 @@ struct RefGameMarkov {
     }
 
     // The player to move is ahead on the current board.
-    bool moverAhead() const { return (player == 1) == score().isWin(); }
+    bool moverAhead() const { return (player == 1) == (score() == WIN); }
 
     // Play a move (any off-board point is a pass) for the player to move. Returns OTHER if the
     // game continues, the final result if it ended, or the mover's loss for an illegal move

@@ -6,6 +6,10 @@
 // Without -r it solves the board densely first (small boards). -a adds the Benson bonus.
 #include "ref_retro_dense.hpp"
 #include "wall_bound.hpp"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
 
 #ifndef RM
 #define RM 5

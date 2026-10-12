@@ -46,6 +46,15 @@
 // from FastMarkov's (it has no un-moves), assumed to have the same values;
 // verify checks exactly that.
 //
+// Move order. All new children start at (1, 1), and ties go to the first
+// child, so the order decides the first try at every node and every later
+// tie. Children are tried centre to edge, pass last: higher lines first
+// (distance to the nearest edge), within a line nearer the centre first
+// (taxicab), then by cell index. A hunch more than a measurement: on 4x4 and
+// 4x5 it was worth 0 to 10% over plain index order, and single searches
+// scatter either way. The expectation is that it pays off more on larger
+// boards; it costs nothing.
+//
 // Hooks. adjudicate(state) may decide a position without search (+1 black
 // wins, -1 white wins, 0 unknown); it is asked once per new child. verify
 // (state), if set, returns the true result (+1 / 0 / -1) and every final
@@ -55,6 +64,12 @@
 #include "benson_table.hpp"
 #include <functional>
 #include <unordered_map>
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
 
 template <int M_, int N_, float Komi_>
 struct ForwardSolve {
@@ -229,7 +244,20 @@ struct ForwardSolve {
         u64 key;
         u32 pn, dn;
         int lean; // for a disproven child: CLEAN, or the depth it leans on
+        int rank; // move order, see the top of the file
     };
+    // Rank of every move, indexed by mv + 1 (0 = pass).
+    static inline const std::array<int, C + 1> moveRank = [] {
+        std::array<int, C + 1> rank{};
+        int idx[C];
+        for (int i = 0; i < C; i++) idx[i] = i;
+        auto line   = [](int i) { int r = i / N, c = i % N; return std::min(std::min(r, M - 1 - r), std::min(c, N - 1 - c)); };
+        auto centre = [](int i) { int r = i / N, c = i % N; return std::abs(2 * r - (M - 1)) + std::abs(2 * c - (N - 1)); };
+        std::stable_sort(idx, idx + C, [&](int a, int b) { return line(a) != line(b) ? line(a) > line(b) : centre(a) < centre(b); });
+        for (int j = 0; j < C; j++) rank[idx[j] + 1] = j;
+        rank[0] = C; // pass last
+        return rank;
+    }();
     struct Res {
         u32 pn, dn;
         int lean;
@@ -283,10 +311,10 @@ struct ForwardSolve {
             St c = c0;
             if (bensonPrune && mv >= 0) cleanAfterMove(c);
             Kid &k = kids[n++];
-            k.s    = c, k.key = 0, k.lean = CLEAN;
+            k.s    = c, k.key = 0, k.lean = CLEAN, k.rank = moveRank[mv + 1];
             stats.children++;
-            if (!r.isOther()) { // the move ends the game
-                bool win = r.isWin() == (prover == 1);
+            if (r != OTHER) { // the move ends the game
+                bool win = (r == WIN) == (prover == 1);
                 k.pn = win ? 0 : INF, k.dn = win ? INF : 0;
                 return true;
             }
@@ -306,6 +334,8 @@ struct ForwardSolve {
             return true;
         });
 
+        for (int i = 1; i < n; i++) // into move order (insertion sort, at most C + 1 children)
+            for (int j = i; j > 0 && kids[j].rank < kids[j - 1].rank; j--) std::swap(kids[j], kids[j - 1]);
         Res res;
         while (true) {
             // This node's numbers, the best child and the runner-up.

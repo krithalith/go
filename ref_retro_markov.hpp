@@ -1,28 +1,31 @@
 #pragma once
 #include "core.hpp"
 #include "ref_game_markov.hpp"
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 // ============================================================================
-// Retrograde analyzer for RefGameMarkov (see ref_game_markov.hpp).
+// Retrograde analyzer for RefGameMarkov (see ref_game_markov.hpp): the
+// simple reference solver, over the states reachable from the seeds.
 //
-// Deliberately a separate copy of RefRetro rather than a shared template, so
-// that optimizations specific to the Markov game (no pass counter, no koPassed,
-// state = (board, koP, player)) can be added here without touching RefRetro.
-//
-// Fixed assumptions: superko = DRAW (the Markov fixpoint remainder) and
+// Fixed assumptions: repetition = DRAW (what is left unresolved) and
 // fractional komi (score() never ties).
 //
-// State = (board, koP, player). It is stored as core.hpp's RawState/RawKey with
-// pass = koPassed = 0 (those key bits are simply unused here).
+// State = (board, koP, player), stored as core.hpp's RawState / RawKey.
 //
-// Phases (as in RefRetro):
+// Phases:
 //   build(): BFS over every state reachable from the seed states (default: the
 //            empty board) by legal play. Moves whose play() doesn't return
-//            OTHER (score after an ending pass, illegal = curLoss) are terminal options and never become states. Forward
-//            edges are inverted into a predecessor CSR.
+//            OTHER (score after an ending pass, illegal = curLoss) are
+//            terminal options and never become states. Forward edges are
+//            inverted into a predecessor CSR.
 //   solve(): Counter-based retrograde analysis, FIFO, so distance-to-end is
 //            exact (wins fastest, losses slowest). Unresolved = DRAW.
-//   lookup(): Value of any built state as a depth-0 PlayResult.
+//   lookup(): Value of any built state as a PlayResult.
 //
 // Values are absolute, as everywhere else: WIN = black wins.
 // ============================================================================
@@ -61,7 +64,7 @@ struct RefRetroMarkov {
         return c.player != g.player;
     }
 
-    static int8_t sign(PlayResult r) { return r.isWin() ? 1 : r.isLoss() ? -1 : 0; }
+    static int8_t sign(PlayResult r) { return r == WIN ? 1 : r == LOSS ? -1 : 0; }
 
     static bool goodFor(int mover, int8_t v) { return (mover == 1 && v == 1) || (mover == 2 && v == -1); }
 
@@ -83,14 +86,13 @@ struct RefRetroMarkov {
     bool verbose = true;
 
     static RawState rootState() { return RawState{}; }
-    // Markov state from its three components (pass = koPassed = 0).
-    static RawState state(const Board<M, N> &b, int2 koP, int player) { return RawState{b, koP, player, 0, 0}; }
+    static RawState state(const Board<M, N> &b, int2 koP, int player) { return RawState{b, koP, player}; }
 
     // -------------------------------
     //             BUILD
     // -------------------------------
 
-    // Seeds must have pass = koPassed = 0. The first seed gets index 0 ("root" in the queries
+    // The first seed gets index 0 ("root" in the queries
     // below). Extra seeds let you solve positions not reachable from the empty board.
     void build(const std::vector<RawState> &seeds = {rootState()}) {
         keys.clear(); index.clear(); outCnt.clear(); termWin.clear();
@@ -98,7 +100,6 @@ struct RefRetroMarkov {
         std::vector<u64> fwdOff{0};
 
         for (auto &sd : seeds) {
-            if (sd.pass != 0 || sd.koPassed != 0) { fprintf(stderr, "RefRetroMarkov: seed with pass/koPassed\n"); std::abort(); }
             u64 k = Key::pack(sd);
             if (index.try_emplace(k, (u32)keys.size()).second) keys.push_back(k);
         }
@@ -114,7 +115,7 @@ struct RefRetroMarkov {
                 Game c;
                 PlayResult r;
                 if (!tryMove(g, mv, c, r)) continue; // suicide
-                if (r.isOther()) {
+                if (r == OTHER) {
                     u64 k           = Key::pack(c.raw());
                     auto [it, isNew] = index.try_emplace(k, (u32)keys.size());
                     if (isNew) {
@@ -124,7 +125,7 @@ struct RefRetroMarkov {
                     fwd.push_back(it->second);
                     cnt++;
                 } else {
-                    if (r.isDraw()) { fprintf(stderr, "RefRetroMarkov: unexpected DRAW from play()\n"); std::abort(); }
+                    if (r == DRAW) { fprintf(stderr, "RefRetroMarkov: unexpected DRAW from play()\n"); std::abort(); }
                     if (goodFor(s.player, sign(r))) tw = true;
                 }
             }
@@ -209,7 +210,7 @@ struct RefRetroMarkov {
 
     static PlayResult toResult(int8_t v) { return v == 1 ? WIN : (v == -1 ? LOSS : DRAW); }
     static const char *name(PlayResult r) {
-        return r.isWin() ? "WIN" : r.isLoss() ? "LOSS" : r.isDraw() ? "DRAW" : "OTHER";
+        return r == WIN ? "WIN" : r == LOSS ? "LOSS" : r == DRAW ? "DRAW" : "OTHER";
     }
 
     long findIndex(const RawState &s) const {
@@ -262,8 +263,8 @@ struct RefRetroMarkov {
             Game c;
             PlayResult r;
             if (!tryMove(g, mv, c, r)) continue;
-            Choice ch{mv, r, 0, !r.isOther()};
-            if (r.isOther()) {
+            Choice ch{mv, r, 0, r != OTHER};
+            if (r == OTHER) {
                 RawState t = c.raw();
                 ch.res     = lookup(t);
                 ch.dist    = distance(t);
@@ -376,7 +377,7 @@ struct RefRetroMarkov {
                     Game c;
                     PlayResult r;
                     if (!tryMove(g, mv, c, r)) continue;
-                    if (!r.isOther()) {
+                    if (r != OTHER) {
                         if (goodFor(prover, sign(r))) { termFound = true; bestTerm = c; }
                         continue;
                     }
@@ -400,7 +401,7 @@ struct RefRetroMarkov {
                     Game c;
                     PlayResult r;
                     if (!tryMove(g, mv, c, r)) continue; // suicide
-                    if (!r.isOther()) {
+                    if (r != OTHER) {
                         if (goodFor(s.player, sign(r))) st.violations++; // opponent ends the game in its favour
                         addTerminal(c);
                         continue;

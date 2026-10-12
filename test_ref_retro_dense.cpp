@@ -4,6 +4,8 @@
 #include <unordered_set>
 #include <unordered_map>
 #include <unistd.h>
+#include <cstdio>
+#include <vector>
 
 // ---------------------------------------------------------------------------
 // DenseRetro tests.
@@ -70,7 +72,7 @@ static void run(u64 koStatsUnique) {
                     if (int a = BensonTable<M, N>::template decide<K>(bm, wm)) {
                         bensonDecided++;
                         PlayResult r = d.resultOf(typename D::St{bm, wm, k, p});
-                        bensonBad += !(a > 0 ? r.isWin() : r.isLoss());
+                        bensonBad += !(a > 0 ? r == WIN : r == LOSS);
                     }
                     // Every symmetric image lands on the same index.
                     for (int g = 1; g < D::NSYM; g++) {
@@ -108,7 +110,7 @@ static void run(u64 koStatsUnique) {
     for (u64 k : r.keys) {
         auto s = Key::unpack(k);
         PlayResult want = r.lookup(s), got = d.value(s);
-        if (want.kind != got.kind && bad++ < 3) {
+        if (want != got && bad++ < 3) {
             printf("  .. mismatch RefRetroMarkov %s dense %s:\n", D::name(want), D::name(got));
             RefGameMarkov<M, N, K>::fromRaw(s).printCur();
         }
@@ -117,7 +119,7 @@ static void run(u64 koStatsUnique) {
     snprintf(what, sizeof(what), "values: %zu reachable states compared, %llu bad | root %s dist %d vs %s dist %d",
              r.keys.size(), (unsigned long long)bad, D::name(d.rootValue()), d.rootDist, D::name(r.rootValue()),
              r.rootDistance());
-    check(what, bad == 0 && d.rootValue().kind == r.rootValue().kind && d.rootDist == r.rootDistance());
+    check(what, bad == 0 && d.rootValue() == r.rootValue() && d.rootDist == r.rootDistance());
 
     // 3. Absolute counts add up; dump / load round trip.
     auto a = d.absCounts();
@@ -158,14 +160,14 @@ static void run(u64 koStatsUnique) {
              (unsigned long long)r1.states, (unsigned long long)r2.states, (unsigned long long)r1.violations,
              (unsigned long long)changed);
     check(what, r1.violations == 0 && r1.states == r2.states && r1.edges == r2.edges && changed == 0 &&
-                    (r1.winMode || d.rootValue().isDraw()));
+                    (r1.winMode || d.rootValue() == DRAW));
 
     // 5. Small certificate from the empty board (from the first decided position after one move
     //    when the empty board is a draw), for every move order and with a depth limit.
     using F = FastMarkov<M, N, K>;
     using G = RefGameMarkov<M, N, K>;
     typename D::St start{0, 0, -1, 1};
-    bool haveStart = !d.rootValue().isDraw();
+    bool haveStart = d.rootValue() != DRAW;
     for (int mv = -1; mv < C && !haveStart; mv++)
         if (d.stateAfter({mv}, start)) haveStart = !D::pending(d.get(d.indexOfSt(start)));
     for (int h = 0; h <= 3 && haveStart; h++) { // 3: order 2 with a depth limit that has to be raised
@@ -185,8 +187,8 @@ static void run(u64 koStatsUnique) {
                 G c          = g;
                 PlayResult r = c.play(mv < 0 ? PASS : int2{mv / N, mv % N});
                 if (c.player == g.player) { open += prover && nodes[i].mv != -2; continue; } // illegal
-                if (!r.isOther()) {
-                    bool won = r.isWin() == (sc.prover == 1);
+                if (r != OTHER) {
+                    bool won = (r == WIN) == (sc.prover == 1);
                     if (prover) endsWon |= won;
                     else open += !won;
                     continue;

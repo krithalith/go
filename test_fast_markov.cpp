@@ -1,6 +1,11 @@
 #include "ref_game_markov.hpp"
 #include "fast_markov.hpp"
 #include <chrono>
+#include <algorithm>
+#include <cstdio>
+#include <tuple>
+#include <utility>
+#include <vector>
 
 // ---------------------------------------------------------------------------
 // FastMarkov vs RefGameMarkov. For every domain state (all of them on small
@@ -73,7 +78,7 @@ static void run(u64 samples = 0) {
     size_t boards = 0, domainBad = 0;
     auto addBoard = [&](const Board<M, N> &b, u64 pick) {
         boards++;
-        St s0 = F::fromRaw(RawState<M, N>{b, NO_KO, 1, 0, 0});
+        St s0 = F::fromRaw(RawState<M, N>{b, NO_KO, 1});
         bool lg = D::legal(b);
         domainBad += lg != F::legal(s0.b, s0.w);
         if (!lg) return false;
@@ -121,15 +126,15 @@ static void run(u64 samples = 0) {
         // Forward.
         std::vector<std::tuple<int, int, u64>> fast, ref; // (mv, result kind, child key or 0)
         F::moves(s, [&](int mv, PlayResult r, const St &c) {
-            fast.push_back({mv, (int)r.kind, r.isOther() ? Key::pack(F::toRaw(c)) : 0});
+            fast.push_back({mv, (int)r, r == OTHER ? Key::pack(F::toRaw(c)) : 0});
             return true;
         });
         for (int mv = -1; mv < C; mv++) {
             G c          = g;
             PlayResult r = c.play(mv < 0 ? PASS : int2{mv / N, mv % N});
             if (c.player == g.player) continue; // illegal
-            ref.push_back({mv, (int)r.kind, r.isOther() ? Key::pack(c.raw()) : 0});
-            if (!r.isOther()) continue;
+            ref.push_back({mv, (int)r, r == OTHER ? Key::pack(c.raw()) : 0});
+            if (r != OTHER) continue;
             // Backward, completeness: the move is listed among the child's un-moves.
             cont++;
             auto u = unmovesOf(F::fromRaw(c.raw()));
@@ -154,7 +159,7 @@ static void run(u64 samples = 0) {
             G c  = G::fromRaw(Key::unpack(pk));
             if (!inDomain(p) || p.player == s.player) { ok = false; continue; }
             PlayResult r = c.play(mv < 0 ? PASS : int2{mv / N, mv % N});
-            ok = ok && c.player == s.player && r.isOther() && Key::pack(c.raw()) == Key::pack(g.raw());
+            ok = ok && c.player == s.player && r == OTHER && Key::pack(c.raw()) == Key::pack(g.raw());
         }
         if (!ok && bwdBad++ < 3) {
             printf("  .. bad un-move list (%zu) for:\n", u.size());

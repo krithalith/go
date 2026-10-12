@@ -24,6 +24,12 @@
 //   -O          skip the opening move maps.
 #include "ref_retro_dense.hpp"
 #include <cstring>
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
 
 #ifndef RM
 #define RM 3
@@ -105,7 +111,7 @@ int main(int argc, char **argv) {
     }
     if (maps) d.printOpeningMaps();
     if (randomCerts > 0) {
-        for (int side : d.rootValue().isDraw() ? std::vector<int>{1, 2} : std::vector<int>{0}) {
+        for (int side : d.rootValue() == DRAW ? std::vector<int>{1, 2} : std::vector<int>{0}) {
             u64 mn = ~0ULL, mx = 0;
             double sum = 0;
             int prover = 0;

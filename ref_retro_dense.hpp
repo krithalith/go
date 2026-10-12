@@ -10,6 +10,12 @@
 #endif
 #ifdef _OPENMP
 #include <omp.h>
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
 #define DENSE_PRAGMA(x) _Pragma(#x)
 #else
 #define DENSE_PRAGMA(x)
@@ -538,7 +544,7 @@ struct DenseRetro {
     u64 rootIdx = 0;
 
     RawState rawOf(Mask b, Mask w, int player, int ko) const {
-        return RawState{toBoard(b, w), ko < 0 ? NO_KO : int2{ko / N, ko % N}, player, 0, 0};
+        return RawState{toBoard(b, w), ko < 0 ? NO_KO : int2{ko / N, ko % N}, player};
     }
 
     // Ko states of a board in ordinal order: (player, cell).
@@ -554,8 +560,8 @@ struct DenseRetro {
         int n = 0;
         bool win = false;
         Fast::moves(s, [&](int, PlayResult r, const St &c) {
-            if (!r.isOther()) {
-                if ((s.player == 1) == r.isWin()) { win = true; return false; }
+            if (r != OTHER) {
+                if ((s.player == 1) == (r == WIN)) { win = true; return false; }
                 return true;
             }
             u64 k    = indexOfSt(c);
@@ -684,7 +690,7 @@ struct DenseRetro {
         for (auto &t : tiers) s += t.bytes();
         return s;
     }
-    static const char *name(PlayResult r) { return r.isWin() ? "WIN" : r.isLoss() ? "LOSS" : "DRAW"; }
+    static const char *name(PlayResult r) { return r == WIN ? "WIN" : r == LOSS ? "LOSS" : "DRAW"; }
 
     // Absolute value (WIN = black wins) of any domain state.
     PlayResult value(const RawState &s) const {
@@ -747,7 +753,7 @@ struct DenseRetro {
     std::vector<MoveInfo> moveInfo(const St &s) const {
         std::vector<MoveInfo> out;
         Fast::moves(s, [&](int mv, PlayResult r, const St &c) {
-            out.push_back({mv, r.isOther() ? resultOf(c) : r, !r.isOther(), c});
+            out.push_back({mv, r == OTHER ? resultOf(c) : r, r != OTHER, c});
             return true;
         });
         return out;
@@ -758,7 +764,7 @@ struct DenseRetro {
         std::vector<std::string> cell(C);
         for (int i = 0; i < C; i++) cell[i] = (s.b >> i & 1) ? "  X " : (s.w >> i & 1) ? "  O " : "  . ";
         std::string pass = "illegal";
-        auto fmt = [](const MoveInfo &m) { return std::string(1, m.res.isWin() ? 'B' : m.res.isLoss() ? 'W' : 'D') + "   "; };
+        auto fmt = [](const MoveInfo &m) { return std::string(1, m.res == WIN ? 'B' : m.res == LOSS ? 'W' : 'D') + "   "; };
         for (auto &m : moveInfo(s)) {
             if (m.mv < 0) pass = fmt(m) + (m.terminal ? " (ends)" : "");
             else cell[m.mv] = " " + fmt(m).substr(0, 3);
@@ -990,8 +996,8 @@ struct DenseRetro {
                         bool termWin = false, found = false;
                         u64 bestI = 0, nCand = 0, h = mix64(seed * 0x9e3779b97f4a7c15ULL ^ mix64(idx));
                         Fast::moves(s, [&](int, PlayResult r, const St &c) {
-                            if (!r.isOther()) {
-                                if (r.isWin() == (prover == 1)) { termWin = true; return false; }
+                            if (r != OTHER) {
+                                if ((r == WIN) == (prover == 1)) { termWin = true; return false; }
                                 return true;
                             }
                             u64 ci = indexOfSt(c);
@@ -1008,9 +1014,9 @@ struct DenseRetro {
                     } else {
                         Fast::moves(s, [&](int, PlayResult r, const St &c) {
                             acc.c++;
-                            if (!r.isOther()) {
+                            if (r != OTHER) {
                                 acc.d++;
-                                if (r.isWin() != (prover == 1)) acc.f++; // opponent ends it in its favour
+                                if ((r == WIN) != (prover == 1)) acc.f++; // opponent ends it in its favour
                                 return true;
                             }
                             u64 ci = indexOfSt(c);
@@ -1079,7 +1085,7 @@ struct DenseRetro {
             St next;
             Fast::moves(s, [&](int mv, PlayResult r, const St &c) {
                 if (mv != want) return true;
-                ok = r.isOther(), next = c;
+                ok = r == OTHER, next = c;
                 return false;
             });
             if (!ok) return false; // illegal, or the move ends the game
@@ -1200,8 +1206,8 @@ struct DenseRetro {
                 int keepMv = 0;
                 u64 h = mix64(seed * 0x9e3779b97f4a7c15ULL ^ mix64(idx));
                 Fast::moves(s, [&](int mv, PlayResult r, const St &c) {
-                    if (!r.isOther()) {
-                        if (r.isWin() == (prover == 1)) done = term = true;
+                    if (r != OTHER) {
+                        if ((r == WIN) == (prover == 1)) done = term = true;
                         return !done;
                     }
                     u64 ci = indexOfSt(c);
@@ -1213,7 +1219,7 @@ struct DenseRetro {
                     bool hopeless = false;
                     if (heuristic == 1 || heuristic == 2)
                         Fast::moves(c, [&](int, PlayResult r2, const St &g) {
-                            if (!r2.isOther()) return true;
+                            if (r2 != OTHER) return true;
                             int gc = heuristic == 2 ? get(indexOfSt(g)) : 0;
                             if (heuristic == 2 && onLine(gc)) { hopeless = true; return false; }
                             if (heuristic == 1 || !proven(gc)) cost++;
@@ -1238,7 +1244,7 @@ struct DenseRetro {
             } else {
                 bool bad = false;
                 Fast::moves(s, [&](int mv, PlayResult r, const St &c) {
-                    if (!r.isOther()) return true;
+                    if (r != OTHER) return true;
                     u64 ci   = indexOfSt(c);
                     int code = get(ci);
                     if (onLine(code)) { bad = true; return false; }
@@ -1334,7 +1340,7 @@ struct DenseRetro {
                     if (out) out->push_back({s, -3});
                     Fast::moves(s, [&](int, PlayResult r, const St &c) {
                         st.edges++;
-                        if (!r.isOther()) st.terminalEdges++;
+                        if (r != OTHER) st.terminalEdges++;
                         else visit(c);
                         return true;
                     });
