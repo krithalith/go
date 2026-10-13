@@ -1,5 +1,6 @@
 #pragma once
 #include "core.hpp"
+#include <bit>
 
 // ============================================================================
 // BensonMask: one colour's Benson area (unconditionally alive chains plus the
@@ -22,12 +23,12 @@
 template <int M, int N>
 struct BensonMask {
     static constexpr int C = M * N;
-    static_assert(C <= 32, "BensonMask: 32-bit masks");
-    using Mask = u32;
-    static constexpr Mask FULL = C == 32 ? ~0u : ((1u << C) - 1);
+    static_assert(C <= 64, "BensonMask: 64-bit masks");
+    using Mask = u64;
+    static constexpr Mask FULL = C == 64 ? ~0ULL : ((1ULL << C) - 1);
     static constexpr Mask colMask(int col) {
         Mask m = 0;
-        for (int r = 0; r < M; r++) m |= 1u << (r * N + col);
+        for (int r = 0; r < M; r++) m |= 1ULL << (r * N + col);
         return m;
     }
     static constexpr Mask NOT_LEFT = FULL & ~colMask(0), NOT_RIGHT = FULL & ~colMask(N - 1);
@@ -53,25 +54,25 @@ struct BensonMask {
         for (Mask rest = E; rest; rest &= ~region[nr++]) region[nr] = fill(E, rest & -rest);
         if (nc == 0) return 0;
         // Per region: the chains it touches and the chains it is vital to (all its points next to the chain).
-        u32 touches[C], vital[C];
+        u64 touches[C], vital[C]; // bit c: chain c
         for (int r = 0; r < nr; r++) {
             touches[r] = vital[r] = 0;
             for (int c = 0; c < nc; c++) {
                 Mask nb = nbr(chain[c]);
-                if (nb & region[r]) touches[r] |= 1u << c;
-                if ((region[r] & ~nb) == 0) vital[r] |= 1u << c;
+                if (nb & region[r]) touches[r] |= 1ULL << c;
+                if ((region[r] & ~nb) == 0) vital[r] |= 1ULL << c;
             }
         }
-        u32 alive = nc == 32 ? ~0u : (1u << nc) - 1;
+        u64 alive = nc == 64 ? ~0ULL : (1ULL << nc) - 1;
         for (bool changed = true; changed;) {
             changed = false;
             int count[C] = {};
             for (int r = 0; r < nr; r++) {
                 if (touches[r] & ~alive) continue; // borders a chain that is not alive
-                for (u32 v = vital[r] & alive; v; v &= v - 1) count[__builtin_ctz(v)]++;
+                for (u64 v = vital[r] & alive; v; v &= v - 1) count[std::countr_zero(v)]++;
             }
             for (int c = 0; c < nc; c++)
-                if ((alive >> c & 1) && count[c] < 2) alive &= ~(1u << c), changed = true;
+                if ((alive >> c & 1) && count[c] < 2) alive &= ~(1ULL << c), changed = true;
         }
         Mask out = 0;
         for (int c = 0; c < nc; c++)
@@ -83,7 +84,7 @@ struct BensonMask {
 
     template <float Komi>
     static int decide(Mask areaB, Mask areaW) {
-        int bc = __builtin_popcount(areaB), wc = __builtin_popcount(areaW);
+        int bc = std::popcount(areaB), wc = std::popcount(areaW);
         if (bc > Komi + (C - bc)) return 1;
         if (wc + Komi > (C - wc)) return -1;
         return 0;

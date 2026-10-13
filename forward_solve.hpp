@@ -72,6 +72,7 @@
 // ============================================================================
 #include "fast_markov.hpp"
 #include "benson_mask.hpp"
+#include <bit>
 #include <functional>
 #include <unordered_map>
 #include <algorithm>
@@ -100,7 +101,8 @@ struct ForwardSolve {
     static constexpr int NSYM = M == N ? 8 : 4;
     struct Syms {
         int img[8][C];           // img[g][cell]
-        u32 tab[8][4][256];      // mask image by bytes
+        static constexpr int BYTES = (C + 7) / 8;
+        Mask tab[8][BYTES][256]; // mask image by bytes
         unsigned char tern[32][32]; // five cells -> base 3 (1 = black, 2 = white)
         Syms() {
             for (int g = 0; g < 8; g++)
@@ -112,11 +114,11 @@ struct ForwardSolve {
                     img[g][i] = r * N + c;
                 }
             for (int g = 0; g < 8; g++)
-                for (int byte = 0; byte < 4; byte++)
+                for (int byte = 0; byte < BYTES; byte++)
                     for (int v = 0; v < 256; v++) {
-                        u32 out = 0;
+                        Mask out = 0;
                         for (int bit = 0; bit < 8; bit++)
-                            if ((v >> bit & 1) && byte * 8 + bit < C) out |= 1u << img[g][byte * 8 + bit];
+                            if ((v >> bit & 1) && byte * 8 + bit < C) out |= (Mask)1 << img[g][byte * 8 + bit];
                         tab[g][byte][v] = out;
                     }
             for (int b = 0; b < 32; b++)
@@ -126,7 +128,11 @@ struct ForwardSolve {
                     tern[b][w] = (unsigned char)v;
                 }
         }
-        u32 apply(int g, u32 m) const { return tab[g][0][m & 255] | tab[g][1][(m >> 8) & 255] | tab[g][2][(m >> 16) & 255] | tab[g][3][m >> 24]; }
+        Mask apply(int g, Mask m) const {
+            Mask out = 0;
+            for (int byte = 0; byte < BYTES; byte++) out |= tab[g][byte][(m >> (8 * byte)) & 255];
+            return out;
+        }
     };
     static const Syms &syms() {
         static const Syms s;
@@ -135,15 +141,14 @@ struct ForwardSolve {
     // Key of a state, the same for all its symmetric images. Never 0.
     static u64 keyOf(const St &s) {
         const Syms &sy = syms();
-        u64 best = ~0ULL;
-        int ko   = -1;
+        Mask b = ~(Mask)0, w = ~(Mask)0; // the smallest image, (black, white) compared as a pair
+        int ko = -1;
         for (int g = 0; g < NSYM; g++) {
-            u64 bw = (u64)sy.apply(g, s.b) << 32 | sy.apply(g, s.w);
-            int k  = s.ko < 0 ? -1 : sy.img[g][s.ko];
-            if (bw < best) best = bw, ko = k;
-            else if (bw == best && k < ko) ko = k;
+            Mask gb = sy.apply(g, s.b), gw = sy.apply(g, s.w);
+            int k   = s.ko < 0 ? -1 : sy.img[g][s.ko];
+            if (gb < b || (gb == b && gw < w)) b = gb, w = gw, ko = k;
+            else if (gb == b && gw == w && k < ko) ko = k;
         }
-        u32 b = (u32)(best >> 32), w = (u32)best;
         u64 t = 0;
         for (int ch = (C + 4) / 5 - 1; ch >= 0; ch--) t = t * 243 + sy.tern[(b >> (5 * ch)) & 31][(w >> (5 * ch)) & 31];
         return ((t << 6) | (u64)((ko + 1) << 1) | (u64)(s.player - 1)) + 1;

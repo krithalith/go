@@ -37,6 +37,7 @@
 #include "wall_table.hpp"
 #include "benson_mask.hpp"
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cstdio>
 #include <vector>
@@ -130,7 +131,7 @@ struct WallBound {
             }
             int lvl = s.player == colour ? tbl.blackToMove(tb, twf, ko) : tbl.W(tb, twf, ko);
             int m   = lvl - Tbl::C + p.extra;
-            if (safe) m += 2 * __builtin_popcount(safe & p.wallArea);
+            if (safe) m += 2 * std::popcount(safe & p.wallArea);
             best = std::max(best, m);
         }
         return best;

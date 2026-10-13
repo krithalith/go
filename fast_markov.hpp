@@ -1,5 +1,6 @@
 #pragma once
 #include "core.hpp"
+#include <bit>
 
 // ============================================================================
 // FastMarkov: bitmask implementation of RefGameMarkov's moves and of their
@@ -21,14 +22,14 @@ struct FastMarkov {
     static constexpr int N      = N_;
     static constexpr int C      = M * N;
     static constexpr float Komi = Komi_;
-    static_assert(C <= 30, "FastMarkov: 32-bit masks");
+    static_assert(C <= 30, "FastMarkov: up to 30 points for now (position keys, the dense solver)");
     static_assert(Komi != (float)(int)Komi, "FastMarkov assumes fractional komi");
-    using Mask = u32;
+    using Mask = u64;
 
-    static constexpr Mask FULL = (1u << C) - 1;
+    static constexpr Mask FULL = C == 64 ? ~0ULL : (1ULL << C) - 1;
     static constexpr Mask colMask(int col) {
         Mask m = 0;
-        for (int r = 0; r < M; r++) m |= 1u << (r * N + col);
+        for (int r = 0; r < M; r++) m |= 1ULL << (r * N + col);
         return m;
     }
     static constexpr Mask NOT_LEFT  = FULL & ~colMask(0);
@@ -79,8 +80,8 @@ struct FastMarkov {
     // and -1 if it touches white.
     static bool blackAhead(Mask b, Mask w) {
         Mask e = FULL & ~(b | w);
-        int v  = __builtin_popcount(b) - __builtin_popcount(w) + __builtin_popcount(fill(e, nbr(b))) -
-                __builtin_popcount(fill(e, nbr(w)));
+        int v  = std::popcount(b) - std::popcount(w) + std::popcount(fill(e, nbr(b))) -
+                std::popcount(fill(e, nbr(w)));
         return v - Komi > 0;
     }
 
@@ -105,17 +106,17 @@ struct FastMarkov {
         }
 
         Mask cand = e;
-        if (s.ko >= 0) cand &= ~(1u << s.ko);
+        if (s.ko >= 0) cand &= ~(1ULL << s.ko);
         for (; cand; cand &= cand - 1) {
             Mask x = cand & -cand, own2 = own | x, e2 = e & ~x;
             Mask dead = opp & ~withLiberty(opp, e2);
             Mask opp2 = opp & ~dead, e3 = e2 | dead;
             if ((withLiberty(own2, e3) & x) == 0) continue; // suicide
             int ko = -1;
-            if (__builtin_popcount(dead) == 1 && (nbr(x) & own) == 0 && __builtin_popcount(nbr(x) & e3) == 1)
-                ko = __builtin_ctz(dead);
+            if (std::popcount(dead) == 1 && (nbr(x) & own) == 0 && std::popcount(nbr(x) & e3) == 1)
+                ko = std::countr_zero(dead);
             St c = P == 1 ? St{own2, opp2, ko, Q} : St{opp2, own2, ko, Q};
-            if (!f(__builtin_ctz(x), OTHER, c)) return;
+            if (!f(std::countr_zero(x), OTHER, c)) return;
         }
     }
 
@@ -132,7 +133,7 @@ struct FastMarkov {
         // Pass by Q (board unchanged).
         if (s.ko < 0) {
             if ((Q == 1) == blackAhead(s.b, s.w)) f(St{s.b, s.w, -1, Q}, -1);
-            for (Mask k = koMask(ps, e); k; k &= k - 1) f(St{s.b, s.w, __builtin_ctz(k), Q}, -1);
+            for (Mask k = koMask(ps, e); k; k &= k - 1) f(St{s.b, s.w, std::countr_zero(k), Q}, -1);
         }
 
         // Stone by Q on x.
@@ -148,20 +149,20 @@ struct FastMarkov {
                 if (dup || (nbr(r) & ps)) continue;
                 regs[nr++] = r;
             }
-            bool loneAtari = (nx & qs) == 0 && __builtin_popcount(nx & e) == 1;
+            bool loneAtari = (nx & qs) == 0 && std::popcount(nx & e) == 1;
             for (int mask = 0; mask < (1 << nr); mask++) {
                 Mask restored = 0;
                 for (int j = 0; j < nr; j++)
                     if (mask >> j & 1) restored |= regs[j];
-                int ko = (loneAtari && __builtin_popcount(restored) == 1) ? __builtin_ctz(restored) : -1;
+                int ko = (loneAtari && std::popcount(restored) == 1) ? std::countr_zero(restored) : -1;
                 if (ko != s.ko) continue;
                 Mask pq = qs & ~x, pp = ps | restored;
                 if (!legal(pp, pq)) continue;
                 Mask pb = Q == 1 ? pq : pp, pw = Q == 1 ? pp : pq;
-                int xi  = __builtin_ctz(x);
+                int xi  = std::countr_zero(x);
                 f(St{pb, pw, -1, Q}, xi);
                 Mask pe = FULL & ~(pb | pw);
-                for (Mask k = koMask(pp, pe) & ~x; k; k &= k - 1) f(St{pb, pw, __builtin_ctz(k), Q}, xi);
+                for (Mask k = koMask(pp, pe) & ~x; k; k &= k - 1) f(St{pb, pw, std::countr_zero(k), Q}, xi);
             }
         }
     }
@@ -174,8 +175,8 @@ struct FastMarkov {
         St t;
         for (int i = 0; i < C; i++) {
             int v = s.board[i / N][i % N];
-            if (v == 1) t.b |= 1u << i;
-            if (v == 2) t.w |= 1u << i;
+            if (v == 1) t.b |= 1ULL << i;
+            if (v == 2) t.w |= 1ULL << i;
         }
         t.ko     = s.koP == NO_KO ? -1 : s.koP.m * N + s.koP.n;
         t.player = s.player;

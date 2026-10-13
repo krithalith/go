@@ -61,7 +61,7 @@ static void run(int positions) {
         f.verify    = truth;
         if (mode) {
             f.bensonPrune = true;
-            f.adjudicate  = [](const St &, u32 ab, u32 aw) { return BT::template decide<K>(ab, aw); };
+            f.adjudicate  = [](const St &, auto ab, auto aw) { return BT::template decide<K>(ab, aw); };
         }
         u64 wrong = 0, stopped = 0, checked = 0, violations = 0, cleaned = 0, banned = 0;
         for (const St &s : starts)
