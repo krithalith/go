@@ -59,13 +59,14 @@ int main(int argc, char **argv) {
     int shown = 0;
     auto tot = d.walkParallel([&](D::Mask b, D::Mask w, u64 bi, const u64 *koIdx, int nk, D::Acc &acc) {
         if (bi % (u64)stride) return;
+        const D::Mask ab = bonus ? BensonMask<RM, RN>::area(b) : 0, aw = bonus ? BensonMask<RM, RN>::area(w) : 0;
         auto one = [&](int player, int ko, u64 idx) {
             St s{b, w, ko, player};
             int c = d.get(idx), truth = D::pending(c) ? 0 : ((player == 1) == D::isWin(c)) ? 1 : -1;
-            int plain = useA ? wbA.decide(s, bonus) : 0;
-            if (!plain && useB) plain = wbB.decide(s, bonus);
-            int over = useC ? wbC.decide(s, bonus) : 0;
-            if (!over && useD) over = wbD.decide(s, bonus);
+            int plain = useA ? wbA.decide(s, ab, aw) : 0;
+            if (!plain && useB) plain = wbB.decide(s, ab, aw);
+            int over = useC ? wbC.decide(s, ab, aw) : 0;
+            if (!over && useD) over = wbD.decide(s, ab, aw);
             acc.a++;
             acc.b += plain != 0, acc.c += plain != 0 && plain != truth;
             acc.d += over != 0, acc.e += over != 0 && over != truth;

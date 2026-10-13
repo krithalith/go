@@ -7,7 +7,7 @@
 //   -S MOVES  start from the position after these moves (row,col from 0, or pass; black first)
 //   -p P      prover: 1 = black (default), 2 = white, 0 = black first and white if black fails
 //   -b        adjudicate with Benson: a side whose Benson area alone beats the rest wins
-//             (benson_table.hpp; a 2^C table, 128 MB for 5x5)
+//             (benson_mask.hpp)
 //   -B        Benson pruning (implies -b): no moves inside a Benson area, the opponent's stones
 //             inside the mover's area removed after every move (see forward_solve.hpp)
 //   Wall tables (wall_bound.hpp), on every side they fit, both colours. Four kinds can fit an
@@ -51,6 +51,7 @@
 using F  = ForwardSolve<RM, RN, KOMI>;
 using D  = DenseRetro<RM, RN, KOMI>;
 using St = F::St;
+using Mask = F::Mask;
 
 struct Job {
     F *f;
@@ -98,13 +99,6 @@ int main(int argc, char **argv) {
         else { fprintf(stderr, "unknown option %s (see the top of the source)\n", argv[i]); return 2; }
     }
     printf("Forward solve %dx%d komi %.1f, from %s\n", RM, RN, KOMI, startText.c_str());
-    if (benson || bonus) {
-        auto t0 = std::chrono::steady_clock::now();
-        printf("  Benson table: 2^%d masks (%.1f GB) ...\n", RM * RN, 4.0 * (1ULL << (RM * RN)) / 1e9);
-        BensonTable<RM, RN>::table();
-        printf("  Benson table: ready [%.1fs]\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
-    }
-
     // Start position.
     St start{0, 0, -1, 1};
     for (int want : startMoves) {
@@ -195,14 +189,16 @@ int main(int argc, char **argv) {
         };
     const bool adjudicate = benson || tables;
     if (adjudicate)
-        f.adjudicate = [&](const St &s) { // Benson (cheap) first, then the deepest regions first
-            int a = benson ? BensonTable<RM, RN>::decide<KOMI>(s.b, s.w) : 0;
-            if (!a && useC) a = wbC.decide(s, bonus);
-            if (!a && useD) a = wbD.decide(s, bonus);
-            if (!a && useA) a = wbA.decide(s, bonus);
-            if (!a && useB) a = wbB.decide(s, bonus);
+        f.adjudicate = [&](const St &s, Mask ab, Mask aw) { // Benson (cheap) first, then the deepest regions first
+            int a = benson ? BensonMask<RM, RN>::decide<KOMI>(ab, aw) : 0;
+            if (!bonus) ab = aw = 0;
+            if (!a && useC) a = wbC.decide(s, ab, aw);
+            if (!a && useD) a = wbD.decide(s, ab, aw);
+            if (!a && useA) a = wbA.decide(s, ab, aw);
+            if (!a && useB) a = wbB.decide(s, ab, aw);
             return a;
         };
+    f.bensonAreas = benson || bonus;
     std::string adj = benson ? (prune ? "Benson (with pruning)" : "Benson") : "";
     if (tables) {
         adj += adj.empty() ? "" : " + ";

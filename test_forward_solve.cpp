@@ -24,7 +24,7 @@ static void run(int positions) {
     using D  = DenseRetro<M, N, K>;
     using F  = ForwardSolve<M, N, K>;
     using St = typename F::St;
-    using BT = BensonTable<M, N>;
+    using BT = BensonMask<M, N>;
     constexpr int C = M * N;
     printf("%dx%d komi %.1f\n", M, N, K);
     D d;
@@ -61,7 +61,7 @@ static void run(int positions) {
         f.verify    = truth;
         if (mode) {
             f.bensonPrune = true;
-            f.adjudicate  = [](const St &s) { return BT::template decide<K>(s.b, s.w); };
+            f.adjudicate  = [](const St &, u32 ab, u32 aw) { return BT::template decide<K>(ab, aw); };
         }
         u64 wrong = 0, stopped = 0, checked = 0, violations = 0, cleaned = 0, banned = 0;
         for (const St &s : starts)

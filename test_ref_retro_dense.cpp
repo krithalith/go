@@ -1,6 +1,6 @@
 #include "ref_retro_dense.hpp"
 #include "ref_retro_markov.hpp"
-#include "benson_table.hpp"
+#include "benson_mask.hpp"
 #include <unordered_set>
 #include <unordered_map>
 #include <unistd.h>
@@ -23,7 +23,7 @@
 //     the kept move of every prover node and every opponent move stay inside
 //     the certificate or end the game as a prover win, the certificate is
 //     free of cycles (provable from the endings upwards), values unchanged.
-//  6. Benson adjudication (benson_table.hpp, used by the forward search), in
+//  6. Benson adjudication (benson_mask.hpp, used by the forward search), in
 //     the same pass as 1: on every domain state where one side's Benson area
 //     alone beats the rest, that side wins (whoever is to move, any ko).
 // -DDENSE_TEST_4X4 adds 4x4.
@@ -69,7 +69,7 @@ static void run(u64 koStatsUnique) {
                     if (i >= d.nStates) { outOfRange++; continue; }
                     hit[i] = 1;
                     // 6. Benson adjudication against the solution.
-                    if (int a = BensonTable<M, N>::template decide<K>(bm, wm)) {
+                    if (int a = BensonMask<M, N>::template decide<K>(BensonMask<M, N>::area(bm), BensonMask<M, N>::area(wm))) {
                         bensonDecided++;
                         PlayResult r = d.resultOf(typename D::St{bm, wm, k, p});
                         bensonBad += !(a > 0 ? r == WIN : r == LOSS);

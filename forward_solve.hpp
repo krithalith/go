@@ -46,6 +46,11 @@
 // from FastMarkov's (it has no un-moves), assumed to have the same values;
 // verify checks exactly that.
 //
+// Benson areas (bensonAreas, or bensonPrune) are computed once per position
+// and passed down: a child keeps the opponent's area of its parent (the side
+// that did not move never changes its area) and computes only the mover's. The
+// adjudication hook gets both.
+//
 // Move order. All new children start at (1, 1), and ties go to the first
 // child, so the order decides the first try at every node and every later
 // tie. Children are tried centre to edge, pass last: higher lines first
@@ -66,7 +71,7 @@
 // result and every adjudication is checked against it.
 // ============================================================================
 #include "fast_markov.hpp"
-#include "benson_table.hpp"
+#include "benson_mask.hpp"
 #include <functional>
 #include <unordered_map>
 #include <algorithm>
@@ -84,7 +89,7 @@ struct ForwardSolve {
     using Mask = typename Fast::Mask;
     using u64  = unsigned long long;
     using u32  = uint32_t;
-    using Benson = BensonTable<M, N>;
+    using Benson = BensonMask<M, N>;
     static constexpr u32 INF  = 1u << 30;
     static constexpr int CLEAN = 1 << 30; // a disproof that leans on no line position
     static constexpr u64 BIG   = 1u << 20; // sums above this are replaced by the weak sum
@@ -222,7 +227,8 @@ struct ForwardSolve {
     // child. Far fewer (expensive) questions, but a decided child costs a visit to find out.
     bool lazy         = false;
     bool bensonPrune  = false; // see the top of the file
-    std::function<int(const St &)> adjudicate; // +1 black wins, -1 white wins, 0 unknown
+    std::function<int(const St &, Mask areaB, Mask areaW)> adjudicate; // +1 black wins, -1 white wins, 0 unknown
+    bool bensonAreas = false; // compute both sides' Benson areas for every position (for the hook)
     std::function<int(const St &)> verify;     // true result: +1 / 0 / -1
     std::unordered_map<u64, int> line;         // key -> depth of the positions on the current line
     std::chrono::steady_clock::time_point t0;
@@ -252,6 +258,7 @@ struct ForwardSolve {
         int lean; // for a disproven child: CLEAN, or the depth it leans on
         int rank; // move order, see the top of the file
         int mv;   // -1 = pass, else the cell
+        Mask areaB, areaW; // Benson areas (if computed)
     };
     // Progress: the children of the root and of the root move being searched, as they stand.
     struct View {
@@ -281,9 +288,9 @@ struct ForwardSolve {
 
     // Ask the hook about a position that is not in the table. Returns true and stores the result if
     // it is decided.
-    bool adjudicated(const St &c, u64 key, u32 &pn, u32 &dn) {
+    bool adjudicated(const St &c, Mask areaB, Mask areaW, u64 key, u32 &pn, u32 &dn) {
         stats.adjCalls++;
-        int a = adjudicate(c);
+        int a = adjudicate(c, areaB, areaW);
         if (!a) return false;
         bool win = a == (prover == 1 ? 1 : -1);
         stats.adjudicated++;
@@ -298,11 +305,11 @@ struct ForwardSolve {
         return true;
     }
 
-    Res mid(const St &s, u64 key, u32 thPn, u32 thDn, int depth) {
+    Res mid(const St &s, Mask areaB, Mask areaW, u64 key, u32 thPn, u32 thDn, int depth) {
         if (lazy && adjudicate && !find(key)) { // first visit
             u32 pn, dn;
             stats.visits++;
-            if (adjudicated(s, key, pn, dn)) return {pn, dn, CLEAN};
+            if (adjudicated(s, areaB, areaW, key, pn, dn)) return {pn, dn, CLEAN};
         }
         stats.nodes++;
         if (depth > stats.maxDepth) stats.maxDepth = depth;
@@ -321,13 +328,22 @@ struct ForwardSolve {
         Kid kids[C + 1];
         int n = 0;
         line[key] = depth;
-        const Mask ban = bensonPrune ? Benson::area(s.b) | Benson::area(s.w) : 0;
+        const Mask ban = bensonPrune ? areaB | areaW : 0;
         Fast::moves(s, [&](int mv, PlayResult r, const St &c0) {
             if (mv >= 0 && (ban >> mv & 1)) { stats.banned++; return true; }
             St c = c0;
-            if (bensonPrune && mv >= 0) cleanAfterMove(c);
+            Mask cb = areaB, cw = areaW; // a pass changes nothing; the opponent's area never changes
+            if (bensonAreas && mv >= 0) {
+                const bool blackMoved = c.player == 2;
+                Mask a = Benson::area(blackMoved ? c.b : c.w);
+                (blackMoved ? cb : cw) = a;
+                if (bensonPrune) { // the opponent's stones inside the mover's area are dead: remove them
+                    Mask &opp = blackMoved ? c.w : c.b;
+                    if (opp & a) opp &= ~a, stats.cleaned++;
+                }
+            }
             Kid &k = kids[n++];
-            k.s    = c, k.key = 0, k.lean = CLEAN, k.rank = moveRank[mv + 1], k.mv = mv;
+            k.s    = c, k.key = 0, k.lean = CLEAN, k.rank = moveRank[mv + 1], k.mv = mv, k.areaB = cb, k.areaW = cw;
             stats.children++;
             if (r != OTHER) { // the move ends the game
                 bool win = (r == WIN) == (prover == 1);
@@ -348,7 +364,7 @@ struct ForwardSolve {
                 return true;
             }
             k.pn = k.dn = 1;
-            if (adjudicate && !lazy) adjudicated(c, k.key, k.pn, k.dn);
+            if (adjudicate && !lazy) adjudicated(c, cb, cw, k.key, k.pn, k.dn);
             return true;
         });
 
@@ -413,7 +429,7 @@ struct ForwardSolve {
                 cPn = thPn >= INF ? INF : sat((u64)thPn - pn + k.pn);
             }
             if (depth == 0) rootMove = k.mv;
-            Res r  = mid(k.s, k.key, cPn, cDn, depth + 1);
+            Res r  = mid(k.s, k.areaB, k.areaW, k.key, cPn, cDn, depth + 1);
             k.pn = r.pn, k.dn = r.dn, k.lean = r.lean;
         }
         line.erase(key);
@@ -462,13 +478,7 @@ struct ForwardSolve {
         printf("\n");
     }
 
-    // Benson pruning: remove the opponent's stones inside the area of the side that just moved.
-    void cleanAfterMove(St &c) {
-        Mask &opp = c.player == 1 ? c.b : c.w; // the side to move did not make the move
-        Mask dead = opp & Benson::area(c.player == 1 ? c.w : c.b);
-        if (dead) opp &= ~dead, stats.cleaned++;
-    }
-    // ... and both sides' dead stones, for a start position.
+    // Benson pruning at the start position: remove both sides' stones inside the other's area.
     static St cleanBoth(St s) {
         Mask db = s.b & Benson::area(s.w), dw = s.w & Benson::area(s.b);
         s.b &= ~db, s.w &= ~dw;
@@ -486,8 +496,10 @@ struct ForwardSolve {
         t0        = std::chrono::steady_clock::now();
         lastPrint = 0;
         views[0].n = views[1].n = 0;
-        St root   = bensonPrune ? cleanBoth(start) : start;
-        Res r     = mid(root, keyOf(root), INF, INF, 0);
+        bensonAreas = bensonAreas || bensonPrune;
+        St root     = bensonPrune ? cleanBoth(start) : start;
+        Mask rootB  = bensonAreas ? Benson::area(root.b) : 0, rootW = bensonAreas ? Benson::area(root.w) : 0;
+        Res r       = mid(root, rootB, rootW, keyOf(root), INF, INF, 0);
         stats.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         if (r.pn == 0) return 1;
         if (r.dn == 0) return 0;

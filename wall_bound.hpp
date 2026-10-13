@@ -35,7 +35,7 @@
 // ============================================================================
 #include "fast_markov.hpp"
 #include "wall_table.hpp"
-#include "benson_table.hpp"
+#include "benson_mask.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -106,10 +106,10 @@ struct WallBound {
         return !places.empty();
     }
 
-    // The best lower bound on colour's margin over all placements.
-    int bound(const St &s, int colour, bool bensonBonus) const {
+    // The best lower bound on colour's margin over all placements. safe: colour's Benson area for
+    // the bonus (0 for none).
+    int bound(const St &s, int colour, Mask safe) const {
         const Mask mine = colour == 1 ? s.b : s.w, theirs = colour == 1 ? s.w : s.b;
-        Mask safe = bensonBonus ? BensonTable<M, N>::area(mine) : 0;
         int best = -C;
         for (const Placement &p : places) {
             unsigned long long tb = 0, tw = 0;
@@ -135,10 +135,11 @@ struct WallBound {
         }
         return best;
     }
-    // +1 = black wins, -1 = white wins, 0 = the table does not decide it.
-    int decide(const St &s, bool bensonBonus) const {
-        if (bound(s, 1, bensonBonus) > Komi) return 1;
-        if (bound(s, 2, bensonBonus) > -Komi) return -1;
+    // +1 = black wins, -1 = white wins, 0 = the table does not decide it. areaB / areaW: Benson areas
+    // for the bonus (0 for none).
+    int decide(const St &s, Mask areaB = 0, Mask areaW = 0) const {
+        if (bound(s, 1, areaB) > Komi) return 1;
+        if (bound(s, 2, areaW) > -Komi) return -1;
         return 0;
     }
 };
