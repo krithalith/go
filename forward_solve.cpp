@@ -10,12 +10,14 @@
 //             (benson_table.hpp; a 2^C table, 128 MB for 5x5)
 //   -B        Benson pruning (implies -b): no moves inside a Benson area, the opponent's stones
 //             inside the mover's area removed after every move (see forward_solve.hpp)
-//   -w        adjudicate with the region + wall table on every side that fits, both colours
-//   -W FILE   read that table from a wall_table -d dump instead of solving it at start (square boards)
-//   -o        adjudicate with the OVERHANGING wall table: a region one row deeper, only one wall
-//             row on the board (see wall_bound.hpp). Solved at start: minutes for a 4x5 region.
-//   -O FILE   read that table from a dump (wall_table built with -DRM=<rows+1> -DRN=<cols>, -d FILE)
-//   -a        with -w: add the region player's Benson area inside the wall rows to the bound
+//   Wall tables (wall_bound.hpp), on every side they fit, both colours. Four kinds can fit an
+//   RM x RN board: TMxTN = RMxRN and RNxRM (plain), (RM+1)xRN and (RN+1)xRM (overhanging: a
+//   region one row deeper, only one wall row on the board).
+//   -T FILE   use the table in this wall_table -d dump (built with -DRM=TM -DRN=TN); it goes to
+//             whichever of the four kinds its size is. Repeatable.
+//   -w        also solve the plain tables at start, if their region has at most 20 points
+//   -o        also solve the overhanging tables at start, likewise (minutes for a 4x5 region)
+//   -a        add the region player's Benson area inside the wall rows to the bounds
 //   -l        lazy: ask the table when a position is first entered, not for every new child
 //   -t BITS   table of 2^BITS entries, 16 bytes each (default 24)
 //   -e EPS    threshold growth (default 0.25)
@@ -27,7 +29,9 @@
 #include "forward_solve.hpp"
 #include "wall_bound.hpp"
 #include <pthread.h>
+#include <type_traits>
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -65,9 +69,8 @@ int main(int argc, char **argv) {
     std::string startText = "the empty board", readPath;
     int prover = 1, ttBits = 24;
     bool over = false;
-    const char *overFile = nullptr;
     bool benson = false, prune = false, wall = false, bonus = false, dense = false, lazy = false;
-    const char *wallFile = nullptr;
+    std::vector<const char *> tableFiles;
     double eps           = 0.25;
     unsigned long long limit = ~0ULL;
     for (int i = 1; i < argc; i++) {
@@ -83,10 +86,9 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "-b")) benson = true;
         else if (!strcmp(argv[i], "-B")) benson = prune = true;
         else if (!strcmp(argv[i], "-w")) wall = true;
-        else if (!strcmp(argv[i], "-W") && i + 1 < argc) wall = true, wallFile = argv[++i];
+        else if (!strcmp(argv[i], "-T") && i + 1 < argc) tableFiles.push_back(argv[++i]);
         else if (!strcmp(argv[i], "-a")) bonus = true;
         else if (!strcmp(argv[i], "-o")) over = true;
-        else if (!strcmp(argv[i], "-O") && i + 1 < argc) over = true, overFile = argv[++i];
         else if (!strcmp(argv[i], "-l")) lazy = true;
         else if (!strcmp(argv[i], "-V")) dense = true;
         else if (!strcmp(argv[i], "-t") && i + 1 < argc) ttBits = atoi(argv[++i]);
@@ -96,7 +98,12 @@ int main(int argc, char **argv) {
         else { fprintf(stderr, "unknown option %s (see the top of the source)\n", argv[i]); return 2; }
     }
     printf("Forward solve %dx%d komi %.1f, from %s\n", RM, RN, KOMI, startText.c_str());
-    if (benson || bonus) BensonTable<RM, RN>::table();
+    if (benson || bonus) {
+        auto t0 = std::chrono::steady_clock::now();
+        printf("  Benson table: 2^%d masks (%.1f GB) ...\n", RM * RN, 4.0 * (1ULL << (RM * RN)) / 1e9);
+        BensonTable<RM, RN>::table();
+        printf("  Benson table: ready [%.1fs]\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    }
 
     // Start position.
     St start{0, 0, -1, 1};
@@ -120,8 +127,11 @@ int main(int argc, char **argv) {
         std::string name = D::autoDumpName();
         if (readPath.size() >= 5 && readPath.compare(readPath.size() - 5, 5, "/auto") == 0) readPath = readPath.substr(0, readPath.size() - 4) + name;
         else if (readPath.back() == '/') readPath += name;
+        auto t0 = std::chrono::steady_clock::now();
+        printf("  dense solution: loading %s ...\n", readPath.c_str());
         if (!d.loadValues(readPath.c_str())) return 1;
-        printf("  checking against %s\n", readPath.c_str());
+        printf("  checking against %s [%.1fs]\n", readPath.c_str(),
+               std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
         haveTruth = true;
     } else if (dense) {
         d.solve();
@@ -135,14 +145,42 @@ int main(int argc, char **argv) {
     WallBound<RM + 1, RN, RM, RN, KOMI> wbC; // overhanging
     WallBound<RN + 1, RM, RM, RN, KOMI> wbD;
     bool useA = false, useB = false, useC = false, useD = false;
+    // Dumps first: each to the kind its header names.
+    for (const char *file : tableFiles) {
+        struct { char magic[8]; u32 m, n; } h{};
+        FILE *fp = fopen(file, "rb");
+        if (!fp) { perror(file); return 1; }
+        bool got = fread(&h, sizeof h, 1, fp) == 1;
+        fclose(fp);
+        int tm = got ? (int)h.m : 0, tn = got ? (int)h.n : 0;
+        bool ok = false;
+        if (tm == RM && tn == RN && RM >= 3) ok = useA = wbA.init(file);
+        else if (tm == RN && tn == RM && RM != RN && RN >= 3) ok = useB = wbB.init(file);
+        else if (tm == RM + 1 && tn == RN) ok = useC = wbC.init(file);
+        else if (tm == RN + 1 && tn == RM && RM != RN) ok = useD = wbD.init(file);
+        else fprintf(stderr, "%s: a %dx%d table does not fit a %dx%d board\n", file, tm, tn, RM, RN);
+        if (!ok) return 1;
+    }
+    // Then the small ones asked for with -w / -o that no dump supplied.
+    auto solveSmall = [](auto &wb, bool &use, const char *what) {
+        using W = std::remove_reference_t<decltype(wb)>;
+        if (use) return;
+        if (W::Tbl::RC > 20) {
+            printf("  (%s %dx%d table not solved at start: a %d-point region; give a dump with -T)\n", what,
+                   W::Tbl::M, W::Tbl::N, W::Tbl::RC);
+            return;
+        }
+        use = wb.init(nullptr);
+    };
     if (wall) {
-        if (RM >= 3 && !(useA = wbA.init(wallFile))) return 1;
-        if (RM != RN && RN >= 3) useB = wbB.init(nullptr);
+        if (RM >= 3) solveSmall(wbA, useA, "plain");
+        if (RM != RN && RN >= 3) solveSmall(wbB, useB, "plain");
     }
     if (over) {
-        if (!(useC = wbC.init(overFile))) return 1;
-        if (RM != RN) useD = wbD.init(nullptr);
+        solveSmall(wbC, useC, "overhanging");
+        if (RM != RN) solveSmall(wbD, useD, "overhanging");
     }
+    const bool tables = useA || useB || useC || useD;
 
     F f;
     f.resizeTable(ttBits);
@@ -155,7 +193,7 @@ int main(int argc, char **argv) {
             PlayResult r = d.resultOf(s);
             return r == WIN ? 1 : r == LOSS ? -1 : 0;
         };
-    const bool adjudicate = benson || wall || over;
+    const bool adjudicate = benson || tables;
     if (adjudicate)
         f.adjudicate = [&](const St &s) { // Benson (cheap) first, then the deepest regions first
             int a = benson ? BensonTable<RM, RN>::decide<KOMI>(s.b, s.w) : 0;
@@ -166,9 +204,9 @@ int main(int argc, char **argv) {
             return a;
         };
     std::string adj = benson ? (prune ? "Benson (with pruning)" : "Benson") : "";
-    if (wall || over) {
+    if (tables) {
         adj += adj.empty() ? "" : " + ";
-        adj += wall && over ? "wall tables (plain and overhanging)" : over ? "overhanging wall table" : "wall table";
+        adj += (useA || useB) && (useC || useD) ? "wall tables (plain and overhanging)" : (useC || useD) ? "overhanging wall table" : "wall table";
         if (bonus) adj += " with the Benson area in the wall rows";
     }
     printf("  adjudication: %s | table 2^%d entries (%.1f GB), eps %.2f\n", adj.empty() ? "none" : adj.c_str(), ttBits,

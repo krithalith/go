@@ -37,6 +37,7 @@
 #include "wall_table.hpp"
 #include "benson_table.hpp"
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <vector>
 
@@ -61,9 +62,18 @@ struct WallBound {
     // Solve the table (seconds for regions up to 3x6) or read it from a wall_table -d dump.
     bool init(const char *file = nullptr, bool verbose = true) {
         tbl.verbose = false;
+        auto t0   = std::chrono::steady_clock::now();
+        auto secs = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
         if (file) {
+            if (verbose) printf("  wall table %dx%d: building the index ...\n", TM, TN);
+            tbl.buildIndex();
+            if (verbose) printf("  wall table %dx%d: index done [%.1fs], reading %s ...\n", TM, TN, secs(), file);
             if (!tbl.load(file)) return false;
-        } else tbl.solve(true, true);
+        } else {
+            if (verbose) printf("  wall table %dx%d: solving ...\n", TM, TN);
+            tbl.solve(true, true);
+        }
+        if (verbose) printf("  wall table %dx%d: ready [%.1fs]\n", TM, TN, secs());
         if (tbl.thresholds.size() != (size_t)(Tbl::MAXMARGIN + Tbl::C)) {
             fprintf(stderr, "WallBound: the table must hold exact margins\n");
             return false;
