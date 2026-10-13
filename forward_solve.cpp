@@ -191,7 +191,7 @@ int main(int argc, char **argv) {
         printf("\n%s as prover: %s\n", who,
                job.result == 1 ? "PROVEN, it wins" : job.result == 0 ? "DISPROVEN, it does not win" : "stopped at the node limit");
         printf("  nodes expanded      %llu  (%.0f per second, %.1fs)\n", s.nodes, s.nodes / std::max(s.seconds, 1e-9), s.seconds);
-        printf("  children generated  %llu, of which %llu repeated the line\n", s.children, s.repetitions);
+        printf("  children generated  %llu, of which %llu repeated the line; %llu symmetric twins dropped\n", s.children, s.repetitions, s.twins);
         if (prune) printf("  Benson pruning      %llu moves skipped, %llu children cleaned\n", s.banned, s.cleaned);
         if (adjudicate) printf("  adjudicated         %llu of %llu positions asked (%.2f%%)\n", s.adjudicated, s.adjCalls, 100.0 * s.adjudicated / std::max(1ULL, s.adjCalls));
         printf("  final results       %llu proofs, %llu disproofs; %llu disproofs held only on the line\n", s.proofs, s.disproofs, s.lineDisproofs);

@@ -55,6 +55,11 @@
 // scatter either way. The expectation is that it pays off more on larger
 // boards; it costs nothing.
 //
+// Symmetry. Children with the same canonical key (moves that are images of
+// each other under a symmetry of the position) are one child: only the first
+// is kept. Otherwise they would share one table entry but each count in the
+// sums, and the ones not searched would hold stale numbers.
+//
 // Hooks. adjudicate(state) may decide a position without search (+1 black
 // wins, -1 white wins, 0 unknown); it is asked once per new child. verify
 // (state), if set, returns the true result (+1 / 0 / -1) and every final
@@ -197,6 +202,7 @@ struct ForwardSolve {
         u64 adjCalls = 0;
         u64 visits = 0;       // lazy mode: first visits, where the hook is asked
         u64 repetitions = 0;  // children that were on the line
+        u64 twins = 0;        // children dropped as symmetric images of a sibling
         u64 banned = 0;       // Benson pruning: moves skipped inside a Benson area
         u64 cleaned = 0;      // ... children whose dead stones were removed
         u64 lineDisproofs = 0; // disproofs that could not be stored
@@ -245,7 +251,15 @@ struct ForwardSolve {
         u32 pn, dn;
         int lean; // for a disproven child: CLEAN, or the depth it leans on
         int rank; // move order, see the top of the file
+        int mv;   // -1 = pass, else the cell
     };
+    // Progress: the children of the root and of the root move being searched, as they stand.
+    struct View {
+        const Kid *kids = nullptr;
+        int n = 0, mv = -2; // mv: the move leading here (-2 at the root)
+        bool orNode = false;
+    } views[2];
+    int rootMove = -2;
     // Rank of every move, indexed by mv + 1 (0 = pass).
     static inline const std::array<int, C + 1> moveRank = [] {
         std::array<int, C + 1> rank{};
@@ -299,6 +313,8 @@ struct ForwardSolve {
                 lastPrint = t;
                 printf("    %llu nodes, %llu table entries, %llu proofs, %llu disproofs, depth %d [%.0fs]\n", stats.nodes,
                        stats.entries, stats.proofs, stats.disproofs, depth, t);
+                for (const View &v : views)
+                    if (v.n) printView(v);
             }
         }
         const bool orNode = s.player == prover;
@@ -311,14 +327,16 @@ struct ForwardSolve {
             St c = c0;
             if (bensonPrune && mv >= 0) cleanAfterMove(c);
             Kid &k = kids[n++];
-            k.s    = c, k.key = 0, k.lean = CLEAN, k.rank = moveRank[mv + 1];
+            k.s    = c, k.key = 0, k.lean = CLEAN, k.rank = moveRank[mv + 1], k.mv = mv;
             stats.children++;
             if (r != OTHER) { // the move ends the game
                 bool win = (r == WIN) == (prover == 1);
                 k.pn = win ? 0 : INF, k.dn = win ? INF : 0;
                 return true;
             }
-            k.key   = keyOf(c);
+            k.key = keyOf(c);
+            for (int i = 0; i + 1 < n; i++)
+                if (kids[i].key == k.key) { n--, stats.twins++; return true; } // a symmetric twin: keep one
             auto it = line.find(k.key);
             if (it != line.end()) { // repetition: a draw, so not a win
                 stats.repetitions++;
@@ -336,6 +354,7 @@ struct ForwardSolve {
 
         for (int i = 1; i < n; i++) // into move order (insertion sort, at most C + 1 children)
             for (int j = i; j > 0 && kids[j].rank < kids[j - 1].rank; j--) std::swap(kids[j], kids[j - 1]);
+        if (depth < 2) views[depth] = View{kids, n, depth ? rootMove : -2, orNode};
         Res res;
         while (true) {
             // This node's numbers, the best child and the runner-up.
@@ -393,11 +412,54 @@ struct ForwardSolve {
                 cDn = std::min(thDn, lim);
                 cPn = thPn >= INF ? INF : sat((u64)thPn - pn + k.pn);
             }
+            if (depth == 0) rootMove = k.mv;
             Res r  = mid(k.s, k.key, cPn, cDn, depth + 1);
             k.pn = r.pn, k.dn = r.dn, k.lean = r.lean;
         }
         line.erase(key);
+        if (depth < 2) views[depth].n = 0;
         return res;
+    }
+
+    // One progress line for a node: its numbers and its moves, counted as settled for the prover
+    // ("wins" at the prover's turn, "answered" at the opponent's), settled against it
+    // ("refuted" / "refuting"), untouched (still 1/1) and open, with the open ones most likely
+    // to settle the node first.
+    void printView(const View &v) const {
+        auto name = [](int mv) {
+            static char buf[4][16];
+            static int i = 0;
+            char *b = buf[i++ & 3];
+            if (mv < 0) snprintf(b, 16, "pass");
+            else snprintf(b, 16, "%d,%d", mv / N, mv % N);
+            return b;
+        };
+        int proven = 0, disproven = 0, fresh = 0;
+        u64 sum = 0;
+        u32 mn = INF;
+        std::vector<const Kid *> open;
+        for (int i = 0; i < v.n; i++) {
+            const Kid &k = v.kids[i];
+            u32 a = v.orNode ? k.pn : k.dn, b = v.orNode ? k.dn : k.pn;
+            mn = std::min(mn, a), sum += b;
+            if (k.pn == 0) { proven++; continue; }
+            if (k.dn == 0) { disproven++; continue; }
+            if (k.pn == 1 && k.dn == 1) fresh++;
+            else open.push_back(&k);
+        }
+        std::sort(open.begin(), open.end(), [&](const Kid *x, const Kid *y) {
+            return (v.orNode ? x->pn : x->dn) < (v.orNode ? y->pn : y->dn);
+        });
+        const int mover = v.orNode ? prover : 3 - prover;
+        u32 pn = v.orNode ? mn : sat(sum), dn = v.orNode ? sat(sum) : mn;
+        // At the prover's turn a proven move wins and a disproven one is refuted; at the
+        // opponent's turn a proven reply is answered and a disproven one refutes.
+        printf("      %s%s: %s to move, pn %u dn %u | %d %s: %d %s, %d %s, %zu open, %d untouched", v.mv == -2 ? "root" : "after ",
+               v.mv == -2 ? "" : name(v.mv), mover == 1 ? "black" : "white", pn, dn, v.n, v.orNode ? "moves" : "replies",
+               proven, v.orNode ? "win" : "answered", disproven, v.orNode ? "refuted" : "refuting", open.size(), fresh);
+        for (size_t i = 0; i < open.size() && i < 4; i++)
+            printf("%s%s %u/%u", i ? ", " : " | open: ", name(open[i]->mv), open[i]->pn, open[i]->dn);
+        printf("\n");
     }
 
     // Benson pruning: remove the opponent's stones inside the area of the side that just moved.
@@ -423,6 +485,7 @@ struct ForwardSolve {
         else std::fill(table.begin(), table.end(), Entry{});
         t0        = std::chrono::steady_clock::now();
         lastPrint = 0;
+        views[0].n = views[1].n = 0;
         St root   = bensonPrune ? cleanBoth(start) : start;
         Res r     = mid(root, keyOf(root), INF, INF, 0);
         stats.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
