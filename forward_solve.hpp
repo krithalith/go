@@ -20,7 +20,8 @@
 // best choice (second best * (1 + eps)) or the node itself must return.
 //
 // Table. Positions are stored modulo the board symmetries: key = canonical
-// board in base 3, ko point, player. An entry holds (pn, dn). Proofs and final
+// board in base 3, ko point, player (keyOf; the base-3 code of every image is
+// kept up to date move by move). An entry holds (pn, dn). Proofs and final
 // disproofs are never replaced by unresolved entries. A lost unresolved entry
 // only costs time.
 //
@@ -99,11 +100,16 @@ struct ForwardSolve {
     //         CANONICAL KEYS
     // -------------------------------
     static constexpr int NSYM = M == N ? 8 : 4;
+    // Codes: the board of every symmetric image g in base 3, t[g] = sum over the stones of
+    // colour (1 black, 2 white) * 3^img(g, cell). Kept up to date move by move (mid() gets its
+    // node's codes from the parent): a move changes a cell or a few, so a child's codes are its
+    // parent's plus a few table terms per image.
+    struct Codes {
+        u64 t[NSYM];
+    };
     struct Syms {
-        int img[8][C];           // img[g][cell]
-        static constexpr int BYTES = (C + 7) / 8;
-        Mask tab[8][BYTES][256]; // mask image by bytes
-        unsigned char tern[32][32]; // five cells -> base 3 (1 = black, 2 = white)
+        int img[8][C]; // img[g][cell]
+        u64 p3[C][8];  // 3^img[g][cell]
         Syms() {
             for (int g = 0; g < 8; g++)
                 for (int i = 0; i < C; i++) {
@@ -112,46 +118,51 @@ struct ForwardSolve {
                     if (g & 2) c = N - 1 - c;
                     if ((g & 4) && M == N) std::swap(r, c);
                     img[g][i] = r * N + c;
+                    u64 p = 1;
+                    for (int j = 0; j < img[g][i]; j++) p *= 3;
+                    p3[i][g] = p;
                 }
-            for (int g = 0; g < 8; g++)
-                for (int byte = 0; byte < BYTES; byte++)
-                    for (int v = 0; v < 256; v++) {
-                        Mask out = 0;
-                        for (int bit = 0; bit < 8; bit++)
-                            if ((v >> bit & 1) && byte * 8 + bit < C) out |= (Mask)1 << img[g][byte * 8 + bit];
-                        tab[g][byte][v] = out;
-                    }
-            for (int b = 0; b < 32; b++)
-                for (int w = 0; w < 32; w++) {
-                    int v = 0, p = 1;
-                    for (int i = 0; i < 5; i++, p *= 3) v += p * ((b >> i & 1) ? 1 : (w >> i & 1) ? 2 : 0);
-                    tern[b][w] = (unsigned char)v;
-                }
-        }
-        Mask apply(int g, Mask m) const {
-            Mask out = 0;
-            for (int byte = 0; byte < BYTES; byte++) out |= tab[g][byte][(m >> (8 * byte)) & 255];
-            return out;
         }
     };
     static const Syms &syms() {
         static const Syms s;
         return s;
     }
-    // Key of a state, the same for all its symmetric images. Never 0.
-    static u64 keyOf(const St &s) {
+    // Codes of `to`, from those of `from` (any two boards; the arithmetic wraps, the result is exact).
+    static Codes codesFrom(const Codes &cf, const St &from, const St &to) {
         const Syms &sy = syms();
-        Mask b = ~(Mask)0, w = ~(Mask)0; // the smallest image, (black, white) compared as a pair
-        int ko = -1;
-        for (int g = 0; g < NSYM; g++) {
-            Mask gb = sy.apply(g, s.b), gw = sy.apply(g, s.w);
-            int k   = s.ko < 0 ? -1 : sy.img[g][s.ko];
-            if (gb < b || (gb == b && gw < w)) b = gb, w = gw, ko = k;
-            else if (gb == b && gw == w && k < ko) ko = k;
+        Codes c = cf;
+        for (Mask d = from.b ^ to.b; d; d &= d - 1) {
+            int i = std::countr_zero(d);
+            u64 sg = to.b >> i & 1 ? 1 : -1ULL;
+            for (int g = 0; g < NSYM; g++) c.t[g] += sg * sy.p3[i][g];
         }
-        u64 t = 0;
-        for (int ch = (C + 4) / 5 - 1; ch >= 0; ch--) t = t * 243 + sy.tern[(b >> (5 * ch)) & 31][(w >> (5 * ch)) & 31];
-        return ((t << 6) | (u64)((ko + 1) << 1) | (u64)(s.player - 1)) + 1;
+        for (Mask d = from.w ^ to.w; d; d &= d - 1) {
+            int i = std::countr_zero(d);
+            u64 sg = to.w >> i & 1 ? 2 : -2ULL;
+            for (int g = 0; g < NSYM; g++) c.t[g] += sg * sy.p3[i][g];
+        }
+        return c;
+    }
+    static Codes codesOf(const St &s) { return codesFrom(Codes{}, St{}, s); }
+    // Key of a state, the same for all its symmetric images. Never 0. Mixed radix, exact:
+    // ((t * (C + 1) + ko + 1) * 2 + player - 1) + 1 with t the smallest code (ties: the smallest
+    // ko image), so at most 2 (C + 1) 3^C, which fits 64 bits up to 36 points.
+    static constexpr bool keyFits() {
+        unsigned __int128 v = 2 * (C + 1);
+        for (int i = 0; i < C; i++) v *= 3;
+        return v < ((unsigned __int128)1 << 64);
+    }
+    static_assert(keyFits(), "ForwardSolve: position keys need 2 (C + 1) 3^C < 2^64, up to 36 points");
+    static u64 keyOf(const St &s, const Codes &c) {
+        const Syms &sy = syms();
+        u64 t = c.t[0];
+        int ko = s.ko;
+        for (int g = 1; g < NSYM; g++) {
+            int k = s.ko < 0 ? -1 : sy.img[g][s.ko];
+            if (c.t[g] < t || (c.t[g] == t && k < ko)) t = c.t[g], ko = k;
+        }
+        return (t * (C + 1) + (u64)(ko + 1)) * 2 + (u64)(s.player - 1) + 1;
     }
 
     // -------------------------------
@@ -161,31 +172,36 @@ struct ForwardSolve {
         u64 key = 0;
         u32 pn = 1, dn = 1;
     };
-    std::vector<Entry> table;
-    u64 mask = 0;
+    // Buckets of PROBE entries, one cache line each: a lookup touches one line.
     static constexpr int PROBE = 4;
+    struct alignas(64) Bucket {
+        Entry e[PROBE];
+    };
+    static_assert(sizeof(Bucket) == 64);
+    std::vector<Bucket> table;
+    u64 mask = 0; // bucket index mask
     void resizeTable(int log2Entries) {
-        table.assign((size_t)1 << log2Entries, Entry{});
-        mask = ((u64)1 << log2Entries) - 1;
+        table.assign((size_t)1 << (log2Entries - 2), Bucket{});
+        mask = ((u64)1 << (log2Entries - 2)) - 1;
     }
     static u64 mix(u64 x) {
         x ^= x >> 33, x *= 0xff51afd7ed558ccdULL, x ^= x >> 33, x *= 0xc4ceb9fe1a85ec53ULL, x ^= x >> 33;
         return x;
     }
     const Entry *find(u64 key) const {
-        u64 h = mix(key);
+        const Bucket &b = table[mix(key) & mask];
         for (int i = 0; i < PROBE; i++) {
-            const Entry &e = table[(h + i) & mask];
+            const Entry &e = b.e[i];
             if (e.key == key) return &e;
         }
         return nullptr;
     }
     static bool isFinal(const Entry &e) { return e.pn == 0 || e.dn == 0; }
     void store(u64 key, u32 pn, u32 dn) {
-        u64 h = mix(key);
+        Bucket &b = table[mix(key) & mask];
         Entry *victim = nullptr;
         for (int i = 0; i < PROBE; i++) {
-            Entry &e = table[(h + i) & mask];
+            Entry &e = b.e[i];
             if (e.key == key || e.key == 0) {
                 if (e.key == 0) stats.entries++;
                 e = Entry{key, pn, dn};
@@ -310,7 +326,7 @@ struct ForwardSolve {
         return true;
     }
 
-    Res mid(const St &s, Mask areaB, Mask areaW, u64 key, u32 thPn, u32 thDn, int depth) {
+    Res mid(const St &s, const Codes &codes, Mask areaB, Mask areaW, u64 key, u32 thPn, u32 thDn, int depth) {
         if (lazy && adjudicate && !find(key)) { // first visit
             u32 pn, dn;
             stats.visits++;
@@ -355,7 +371,7 @@ struct ForwardSolve {
                 k.pn = win ? 0 : INF, k.dn = win ? INF : 0;
                 return true;
             }
-            k.key = keyOf(c);
+            k.key = keyOf(c, codesFrom(codes, s, c));
             for (int i = 0; i + 1 < n; i++)
                 if (kids[i].key == k.key) { n--, stats.twins++; return true; } // a symmetric twin: keep one
             auto it = line.find(k.key);
@@ -434,7 +450,7 @@ struct ForwardSolve {
                 cPn = thPn >= INF ? INF : sat((u64)thPn - pn + k.pn);
             }
             if (depth == 0) rootMove = k.mv;
-            Res r  = mid(k.s, k.areaB, k.areaW, k.key, cPn, cDn, depth + 1);
+            Res r  = mid(k.s, codesFrom(codes, s, k.s), k.areaB, k.areaW, k.key, cPn, cDn, depth + 1);
             k.pn = r.pn, k.dn = r.dn, k.lean = r.lean;
         }
         line.erase(key);
@@ -497,14 +513,15 @@ struct ForwardSolve {
         aborted = false;
         line.clear();
         if (table.empty()) resizeTable(22);
-        else std::fill(table.begin(), table.end(), Entry{});
+        else std::fill(table.begin(), table.end(), Bucket{});
         t0        = std::chrono::steady_clock::now();
         lastPrint = 0;
         views[0].n = views[1].n = 0;
         bensonAreas = bensonAreas || bensonPrune;
         St root     = bensonPrune ? cleanBoth(start) : start;
         Mask rootB  = bensonAreas ? Benson::area(root.b) : 0, rootW = bensonAreas ? Benson::area(root.w) : 0;
-        Res r       = mid(root, rootB, rootW, keyOf(root), INF, INF, 0);
+        Codes codes = codesOf(root);
+        Res r       = mid(root, codes, rootB, rootW, keyOf(root, codes), INF, INF, 0);
         stats.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         if (r.pn == 0) return 1;
         if (r.dn == 0) return 0;

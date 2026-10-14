@@ -25,6 +25,7 @@
 //   -r FILE   check every proof, disproof and adjudication against a dense solution
 //             (test_ref_retro_dense_run -d; "dir/auto" as there)
 //   -V        solve the board densely first and check against that (small boards)
+//   -r and -V need the dense solver: boards up to 30 points.
 #include "ref_retro_dense.hpp"
 #include "forward_solve.hpp"
 #include "wall_bound.hpp"
@@ -35,6 +36,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -49,9 +52,40 @@
 #endif
 
 using F  = ForwardSolve<RM, RN, KOMI>;
-using D  = DenseRetro<RM, RN, KOMI>;
 using St = F::St;
 using Mask = F::Mask;
+
+// The dense solution (-r: load, -V: solve), as +1 black wins, -1 white wins, 0 draw. The dense
+// solver goes up to 30 points.
+template <int M, int N>
+static std::function<int(const St &)> denseTruth(std::string readPath, bool solve) {
+    if constexpr (M * N > 30) {
+        (void)readPath, (void)solve;
+        fprintf(stderr, "-r / -V: the dense solver goes up to 30 points\n");
+        exit(2);
+    } else {
+        using D = DenseRetro<M, N, KOMI>;
+        auto d     = std::make_shared<D>();
+        d->verbose = false;
+        if (!readPath.empty()) {
+            std::string name = D::autoDumpName();
+            if (readPath.size() >= 5 && readPath.compare(readPath.size() - 5, 5, "/auto") == 0) readPath = readPath.substr(0, readPath.size() - 4) + name;
+            else if (readPath.back() == '/') readPath += name;
+            auto t0 = std::chrono::steady_clock::now();
+            printf("  dense solution: loading %s ...\n", readPath.c_str());
+            if (!d->loadValues(readPath.c_str())) exit(1);
+            printf("  checking against %s [%.1fs]\n", readPath.c_str(),
+                   std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        } else {
+            d->solve();
+            printf("  checking against a dense solve\n");
+        }
+        return [d](const St &s) {
+            PlayResult r = d->resultOf(s);
+            return r == WIN ? 1 : r == LOSS ? -1 : 0;
+        };
+    }
+}
 
 struct Job {
     F *f;
@@ -114,24 +148,9 @@ int main(int argc, char **argv) {
     }
 
     // Dense solution to check against.
-    D d;
-    d.verbose = false;
-    bool haveTruth = false;
-    if (!readPath.empty()) {
-        std::string name = D::autoDumpName();
-        if (readPath.size() >= 5 && readPath.compare(readPath.size() - 5, 5, "/auto") == 0) readPath = readPath.substr(0, readPath.size() - 4) + name;
-        else if (readPath.back() == '/') readPath += name;
-        auto t0 = std::chrono::steady_clock::now();
-        printf("  dense solution: loading %s ...\n", readPath.c_str());
-        if (!d.loadValues(readPath.c_str())) return 1;
-        printf("  checking against %s [%.1fs]\n", readPath.c_str(),
-               std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
-        haveTruth = true;
-    } else if (dense) {
-        d.solve();
-        printf("  checking against a dense solve\n");
-        haveTruth = true;
-    }
+    std::function<int(const St &)> truth;
+    if (!readPath.empty() || dense) truth = denseTruth<RM, RN>(readPath, dense);
+    const bool haveTruth = (bool)truth;
 
     // Wall tables: one for the sides of length RN, and on a non-square board one for the others.
     WallBound<RM, RN, RM, RN, KOMI> wbA;
@@ -182,11 +201,7 @@ int main(int argc, char **argv) {
     f.nodeLimit = limit;
     f.lazy      = lazy;
     f.bensonPrune = prune;
-    if (haveTruth)
-        f.verify = [&](const St &s) {
-            PlayResult r = d.resultOf(s);
-            return r == WIN ? 1 : r == LOSS ? -1 : 0;
-        };
+    if (haveTruth) f.verify = truth;
     const bool adjudicate = benson || tables;
     if (adjudicate)
         f.adjudicate = [&](const St &s, Mask ab, Mask aw) { // Benson (cheap) first, then the deepest regions first

@@ -22,7 +22,7 @@ struct FastMarkov {
     static constexpr int N      = N_;
     static constexpr int C      = M * N;
     static constexpr float Komi = Komi_;
-    static_assert(C <= 30, "FastMarkov: up to 30 points for now (position keys, the dense solver)");
+    static_assert(C <= 64, "FastMarkov: 64-bit masks");
     static_assert(Komi != (float)(int)Komi, "FastMarkov assumes fractional komi");
     using Mask = u64;
 
