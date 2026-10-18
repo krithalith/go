@@ -21,9 +21,12 @@
 //
 // Table. Positions are stored modulo the board symmetries: key = canonical
 // board in base 3, ko point, player (keyOf; the base-3 code of every image is
-// kept up to date move by move). An entry holds (pn, dn). Proofs and final
-// disproofs are never replaced by unresolved entries. A lost unresolved entry
-// only costs time.
+// kept up to date move by move). An entry holds (pn, dn) of a searched
+// position; a final one (proof or final disproof) holds the work it took
+// (nodes expanded) instead of INF. A new entry is always stored; a full bucket
+// of four gives up an unresolved entry if it has one, else its cheapest final.
+// Adjudicated positions are not stored (asking the hook again is cheap, and
+// they would fill the table). Any lost entry only costs time.
 //
 // Repetition. A move to a position on the current line is a NO for the prover
 // (repetition is a draw). Such a NO depends on the line, so every disproof
@@ -74,7 +77,13 @@
 #include "fast_markov.hpp"
 #include "benson_mask.hpp"
 #include <bit>
+#include <atomic>
+#include <immintrin.h>
+#ifndef __AVX__
+#error "forward_solve.hpp needs AVX (whole 16-byte table entries); build with -march=native"
+#endif
 #include <functional>
+#include <string>
 #include <unordered_map>
 #include <algorithm>
 #include <array>
@@ -168,7 +177,12 @@ struct ForwardSolve {
     // -------------------------------
     //             TABLE
     // -------------------------------
-    struct Entry {
+    // An entry: unresolved (pn, dn), both > 0; or final, with the work it took (nodes expanded,
+    // at least 1) in the field that would otherwise hold INF: proven (0, work), disproven (work, 0).
+    // Entries are read and written whole, with one aligned 16-byte access each (atomic on x86 with
+    // AVX; test_forward_solve.cpp checks it), so threads can share a table without locks: a reader
+    // sees one whole entry or another, never a mix. A lost update only costs time.
+    struct alignas(16) Entry {
         u64 key = 0;
         u32 pn = 1, dn = 1;
     };
@@ -178,44 +192,70 @@ struct ForwardSolve {
         Entry e[PROBE];
     };
     static_assert(sizeof(Bucket) == 64);
-    std::vector<Bucket> table;
-    u64 mask = 0; // bucket index mask
-    void resizeTable(int log2Entries) {
-        table.assign((size_t)1 << (log2Entries - 2), Bucket{});
-        mask = ((u64)1 << (log2Entries - 2)) - 1;
-    }
+    struct Table {
+        std::vector<Bucket> b;
+        u64 mask = 0; // bucket index mask
+        void resize(int log2Entries) {
+            b.assign((size_t)1 << (log2Entries - 2), Bucket{});
+            mask = ((u64)1 << (log2Entries - 2)) - 1;
+        }
+        void clear() { std::fill(b.begin(), b.end(), Bucket{}); }
+        // One vmovdqa each way, in asm: from intrinsics the compiler may (and does) split the copy
+        // into two 8-byte moves, which another thread can see half done.
+        static Entry load(const Entry &e) {
+            __m128i v;
+            asm volatile("vmovdqa %1, %0" : "=x"(v) : "m"(e));
+            const u64 hi = (u64)_mm_extract_epi64(v, 1);
+            return Entry{(u64)_mm_cvtsi128_si64(v), (u32)hi, (u32)(hi >> 32)};
+        }
+        static void save(Entry &e, const Entry &x) {
+            const __m128i v = _mm_set_epi64x((long long)((u64)x.pn | (u64)x.dn << 32), (long long)x.key);
+            asm volatile("vmovdqa %1, %0" : "=m"(e) : "x"(v));
+        }
+    };
+    Table own;          // the table, unless several searchers share one
+    Table *tt = &own;
+    void resizeTable(int log2Entries) { tt->resize(log2Entries); }
     static u64 mix(u64 x) {
         x ^= x >> 33, x *= 0xff51afd7ed558ccdULL, x ^= x >> 33, x *= 0xc4ceb9fe1a85ec53ULL, x ^= x >> 33;
         return x;
     }
-    const Entry *find(u64 key) const {
-        const Bucket &b = table[mix(key) & mask];
+    // (pn, dn) of a stored position, finals as (0, INF) / (INF, 0).
+    bool find(u64 key, u32 &pn, u32 &dn) const {
+        const Bucket &b = tt->b[mix(key) & tt->mask];
         for (int i = 0; i < PROBE; i++) {
-            const Entry &e = b.e[i];
-            if (e.key == key) return &e;
+            const Entry e = Table::load(b.e[i]);
+            if (e.key != key) continue;
+            pn = e.pn, dn = e.dn;
+            if (pn == 0) dn = INF;
+            else if (dn == 0) pn = INF;
+            return true;
         }
-        return nullptr;
+        return false;
     }
-    static bool isFinal(const Entry &e) { return e.pn == 0 || e.dn == 0; }
-    void store(u64 key, u32 pn, u32 dn) {
-        Bucket &b = table[mix(key) & mask];
-        Entry *victim = nullptr;
+    // A new entry is always stored (it belongs to the search in progress). A full bucket gives up
+    // an unresolved entry if it has one (the smallest pn + dn), else the final that took the least
+    // work. (Weighing pn + dn against work instead lost far more finals and searched more.)
+    static u64 rank(const Entry &e) {
+        return e.pn == 0 ? (1ULL << 40) + e.dn : e.dn == 0 ? (1ULL << 40) + e.pn : (u64)e.pn + e.dn;
+    }
+    void store(u64 key, u32 pn, u32 dn, u64 work = 0) {
+        const u32 w = (u32)std::clamp<u64>(work, 1, ~0u);
+        const Entry ne{key, pn == 0 ? 0 : dn == 0 ? w : pn, pn == 0 ? w : dn == 0 ? 0 : dn};
+        Bucket &b = tt->b[mix(key) & tt->mask];
+        int victim = -1;
+        Entry ve{};
         for (int i = 0; i < PROBE; i++) {
-            Entry &e = b.e[i];
+            const Entry e = Table::load(b.e[i]);
             if (e.key == key || e.key == 0) {
                 if (e.key == 0) stats.entries++;
-                e = Entry{key, pn, dn};
+                Table::save(b.e[i], ne);
                 return;
             }
-            // Prefer to overwrite an unresolved entry, the one that stands for the least work.
-            if (!isFinal(e) && (!victim || isFinal(*victim) || e.pn + e.dn < victim->pn + victim->dn)) victim = &e;
-            else if (!victim) victim = &e;
+            if (victim < 0 || rank(e) < rank(ve)) victim = i, ve = e;
         }
-        bool final = pn == 0 || dn == 0;
-        if (isFinal(*victim) && !final) { stats.dropped++; return; } // keep the proofs
-        if (isFinal(*victim)) stats.finalsLost++;
-        else stats.evicted++;
-        *victim = Entry{key, pn, dn};
+        ve.pn == 0 || ve.dn == 0 ? stats.finalsLost++ : stats.evicted++;
+        Table::save(b.e[victim], ne);
     }
 
     // -------------------------------
@@ -232,8 +272,8 @@ struct ForwardSolve {
         u64 banned = 0;       // Benson pruning: moves skipped inside a Benson area
         u64 cleaned = 0;      // ... children whose dead stones were removed
         u64 lineDisproofs = 0; // disproofs that could not be stored
-        u64 proofs = 0, disproofs = 0; // final results stored
-        u64 entries = 0, evicted = 0, dropped = 0, finalsLost = 0;
+        u64 proofs = 0, disproofs = 0; // final results of searched positions
+        u64 entries = 0, evicted = 0, finalsLost = 0;
         u64 verified = 0, violations = 0;
         int maxDepth = 0;
         double seconds = 0;
@@ -243,6 +283,7 @@ struct ForwardSolve {
     double eps        = 0.25;
     u64 nodeLimit     = ~0ULL;
     bool aborted      = false;
+    const std::atomic<bool> *stop = nullptr; // set by another thread: stop as soon as possible
     bool verbose      = true;
     // lazy: ask the adjudication hook when a position is first entered instead of for every new
     // child. Far fewer (expensive) questions, but a decided child costs a visit to find out.
@@ -281,13 +322,15 @@ struct ForwardSolve {
         int mv;   // -1 = pass, else the cell
         Mask areaB, areaW; // Benson areas (if computed)
     };
-    // Progress: the children of the root and of the root move being searched, as they stand.
+    // Progress: the children of the first VIEWS nodes of the current line, as they stand (a
+    // frame's children are updated whenever one of them returns).
+    static constexpr int VIEWS = 4;
     struct View {
         const Kid *kids = nullptr;
-        int n = 0, mv = -2; // mv: the move leading here (-2 at the root)
+        int n = 0;
         bool orNode = false;
-    } views[2];
-    int rootMove = -2;
+    } views[VIEWS];
+    int pathMv[VIEWS] = {}; // the move played at each of those depths
     // Rank of every move, indexed by mv + 1 (0 = pass).
     static inline const std::array<int, C + 1> moveRank = [] {
         std::array<int, C + 1> rank{};
@@ -307,9 +350,9 @@ struct ForwardSolve {
     // Sums stop at INF - 1: INF itself must only come from a real proof or disproof.
     static u32 sat(u64 x) { return x >= INF ? INF - 1 : (u32)x; }
 
-    // Ask the hook about a position that is not in the table. Returns true and stores the result if
-    // it is decided.
-    bool adjudicated(const St &c, Mask areaB, Mask areaW, u64 key, u32 &pn, u32 &dn) {
+    // Ask the hook about a position that is not in the table. Returns true if it is decided. The
+    // result is not stored: asking again is cheaper than the table space it would take.
+    bool adjudicated(const St &c, Mask areaB, Mask areaW, u32 &pn, u32 &dn) {
         stats.adjCalls++;
         int a = adjudicate(c, areaB, areaW);
         if (!a) return false;
@@ -321,34 +364,14 @@ struct ForwardSolve {
             else check(c, !(truth == (prover == 1 ? 1 : -1)), "adjudication");
         }
         pn = win ? 0 : INF, dn = win ? INF : 0;
-        store(key, pn, dn);
-        win ? stats.proofs++ : stats.disproofs++;
         return true;
     }
 
-    Res mid(const St &s, const Codes &codes, Mask areaB, Mask areaW, u64 key, u32 thPn, u32 thDn, int depth) {
-        if (lazy && adjudicate && !find(key)) { // first visit
-            u32 pn, dn;
-            stats.visits++;
-            if (adjudicated(s, areaB, areaW, key, pn, dn)) return {pn, dn, CLEAN};
-        }
-        stats.nodes++;
-        if (depth > stats.maxDepth) stats.maxDepth = depth;
-        if ((stats.nodes & 0xFFFFF) == 0) {
-            if (stats.nodes >= nodeLimit) aborted = true;
-            double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-            if (verbose && t - lastPrint > 30) {
-                lastPrint = t;
-                printf("    %llu nodes, %llu table entries, %llu proofs, %llu disproofs, depth %d [%.0fs]\n", stats.nodes,
-                       stats.entries, stats.proofs, stats.disproofs, depth, t);
-                for (const View &v : views)
-                    if (v.n) printView(v);
-            }
-        }
-        const bool orNode = s.player == prover;
-        Kid kids[C + 1];
+    // The children of s (whose key is already on the line), in move order: each with its numbers
+    // from the game's end, a repetition of the line (a draw), the table, the hook or (1, 1).
+    // Symmetric twins of an earlier child are dropped. Returns how many.
+    int genKids(const St &s, const Codes &codes, Mask areaB, Mask areaW, Kid *kids) {
         int n = 0;
-        line[key] = depth;
         const Mask ban = bensonPrune ? areaB | areaW : 0;
         Fast::moves(s, [&](int mv, PlayResult r, const St &c0) {
             if (mv >= 0 && (ban >> mv & 1)) { stats.banned++; return true; }
@@ -380,18 +403,39 @@ struct ForwardSolve {
                 k.pn = INF, k.dn = 0, k.lean = it->second;
                 return true;
             }
-            if (const Entry *e = find(k.key)) {
-                k.pn = e->pn, k.dn = e->dn;
-                return true;
-            }
+            if (find(k.key, k.pn, k.dn)) return true;
             k.pn = k.dn = 1;
-            if (adjudicate && !lazy) adjudicated(c, cb, cw, k.key, k.pn, k.dn);
+            if (adjudicate && !lazy) adjudicated(c, cb, cw, k.pn, k.dn);
             return true;
         });
-
         for (int i = 1; i < n; i++) // into move order (insertion sort, at most C + 1 children)
             for (int j = i; j > 0 && kids[j].rank < kids[j - 1].rank; j--) std::swap(kids[j], kids[j - 1]);
-        if (depth < 2) views[depth] = View{kids, n, depth ? rootMove : -2, orNode};
+        return n;
+    }
+
+    Res mid(const St &s, const Codes &codes, Mask areaB, Mask areaW, u64 key, u32 thPn, u32 thDn, int depth) {
+        if (u32 p, d; lazy && adjudicate && !find(key, p, d)) { // first visit
+            u32 pn, dn;
+            stats.visits++;
+            if (adjudicated(s, areaB, areaW, pn, dn)) return {pn, dn, CLEAN};
+        }
+        const u64 nodes0 = stats.nodes++; // work of this node: stats.nodes - nodes0
+        if (depth > stats.maxDepth) stats.maxDepth = depth;
+        if (stats.nodes >= nodeLimit || (stop && stop->load(std::memory_order_relaxed))) aborted = true;
+        if (verbose && (stats.nodes & 0xFFFFF) == 0) {
+            double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            if (t - lastPrint > 30) {
+                lastPrint = t;
+                printf("    %llu nodes, %llu table entries, %llu proofs, %llu disproofs, depth %d [%.0fs]\n", stats.nodes,
+                       stats.entries, stats.proofs, stats.disproofs, depth, t);
+                for (int d = 0; d < VIEWS && views[d].n; d++) printView(views[d], d);
+            }
+        }
+        const bool orNode = s.player == prover;
+        Kid kids[C + 1];
+        line[key] = depth;
+        const int n = genKids(s, codes, areaB, areaW, kids);
+        if (depth < VIEWS) views[depth] = View{kids, n, orNode};
         Res res;
         while (true) {
             // This node's numbers, the best child and the runner-up.
@@ -415,7 +459,7 @@ struct ForwardSolve {
             u32 pn = orNode ? mn : sat(sum), dn = orNode ? sat(sum) : mn;
             if (!orNode) lean = leanBest < 0 ? CLEAN : leanBest;
             if (pn == 0) { // proven
-                store(key, 0, INF);
+                store(key, 0, INF, stats.nodes - nodes0);
                 stats.proofs++;
                 check(s, true, "proof");
                 res = {0, INF, CLEAN};
@@ -423,7 +467,7 @@ struct ForwardSolve {
             }
             if (dn == 0) { // disproven: final only if it leans on nothing above this node
                 if (lean >= depth) {
-                    store(key, INF, 0);
+                    store(key, INF, 0, stats.nodes - nodes0);
                     stats.disproofs++;
                     check(s, false, "disproof");
                     res = {INF, 0, CLEAN};
@@ -449,12 +493,12 @@ struct ForwardSolve {
                 cDn = std::min(thDn, lim);
                 cPn = thPn >= INF ? INF : sat((u64)thPn - pn + k.pn);
             }
-            if (depth == 0) rootMove = k.mv;
+            if (depth < VIEWS) pathMv[depth] = k.mv;
             Res r  = mid(k.s, codesFrom(codes, s, k.s), k.areaB, k.areaW, k.key, cPn, cDn, depth + 1);
             k.pn = r.pn, k.dn = r.dn, k.lean = r.lean;
         }
         line.erase(key);
-        if (depth < 2) views[depth].n = 0;
+        if (depth < VIEWS) views[depth].n = 0;
         return res;
     }
 
@@ -462,7 +506,7 @@ struct ForwardSolve {
     // ("wins" at the prover's turn, "answered" at the opponent's), settled against it
     // ("refuted" / "refuting"), untouched (still 1/1) and open, with the open ones most likely
     // to settle the node first.
-    void printView(const View &v) const {
+    void printView(const View &v, int depth) const {
         auto name = [](int mv) {
             static char buf[4][16];
             static int i = 0;
@@ -491,8 +535,10 @@ struct ForwardSolve {
         u32 pn = v.orNode ? mn : sat(sum), dn = v.orNode ? sat(sum) : mn;
         // At the prover's turn a proven move wins and a disproven one is refuted; at the
         // opponent's turn a proven reply is answered and a disproven one refutes.
-        printf("      %s%s: %s to move, pn %u dn %u | %d %s: %d %s, %d %s, %zu open, %d untouched", v.mv == -2 ? "root" : "after ",
-               v.mv == -2 ? "" : name(v.mv), mover == 1 ? "black" : "white", pn, dn, v.n, v.orNode ? "moves" : "replies",
+        std::string at = depth ? "after" : "root";
+        for (int d = 0; d < depth; d++) at += std::string(" ") + name(pathMv[d]);
+        printf("      %s: %s to move, pn %u dn %u | %d %s: %d %s, %d %s, %zu open, %d untouched", at.c_str(),
+               mover == 1 ? "black" : "white", pn, dn, v.n, v.orNode ? "moves" : "replies",
                proven, v.orNode ? "win" : "answered", disproven, v.orNode ? "refuted" : "refuting", open.size(), fresh);
         for (size_t i = 0; i < open.size() && i < 4; i++)
             printf("%s%s %u/%u", i ? ", " : " | open: ", name(open[i]->mv), open[i]->pn, open[i]->dn);
@@ -506,17 +552,43 @@ struct ForwardSolve {
         return s;
     }
 
+    // Settings and the table from another searcher (for the threads of job_solve.hpp).
+    void configureFrom(const ForwardSolve &o) {
+        prover = o.prover, eps = o.eps, lazy = o.lazy, bensonPrune = o.bensonPrune, bensonAreas = o.bensonAreas;
+        adjudicate = o.adjudicate, verify = o.verify, tt = o.tt;
+    }
+    // One job: search s, the position at depth path.size() of a line through the positions with
+    // these keys, for at most `budget` nodes, until its numbers pass the thresholds (but at
+    // least budget / 10 nodes), or until stopped. Returns its numbers as mid() does;
+    // the work is the growth of stats.nodes. The table is not cleared.
+    Res job(const St &s, const Codes &codes, Mask areaB, Mask areaW, u64 key, const std::vector<u64> &path, u64 budget,
+            u32 thPn = INF, u32 thDn = INF) {
+        line.clear();
+        for (size_t i = 0; i < path.size(); i++) line[path[i]] = (int)i;
+        const u64 n0 = stats.nodes;
+        nodeLimit = n0 + budget, aborted = false;
+        Res r = mid(s, codes, areaB, areaW, key, thPn, thDn, (int)path.size());
+        // At least a tenth of the budget, whatever the thresholds: a job that is over its thresholds
+        // at once would otherwise cost a round trip through the job tree for a node or two.
+        if (r.pn && r.dn && !aborted && stats.nodes - n0 < budget / 10) {
+            nodeLimit = n0 + budget / 10;
+            r = mid(s, codes, areaB, areaW, key, INF, INF, (int)path.size());
+        }
+        line.clear();
+        return r;
+    }
+
     // 1 = the prover wins, 0 = it does not (the opponent wins or draws), -1 = stopped at the node limit.
     int solve(const St &start, int proverColour) {
         prover  = proverColour;
         stats   = Stats{};
         aborted = false;
         line.clear();
-        if (table.empty()) resizeTable(22);
-        else std::fill(table.begin(), table.end(), Bucket{});
+        if (tt->b.empty()) tt->resize(22);
+        else tt->clear();
         t0        = std::chrono::steady_clock::now();
         lastPrint = 0;
-        views[0].n = views[1].n = 0;
+        for (View &v : views) v.n = 0;
         bensonAreas = bensonAreas || bensonPrune;
         St root     = bensonPrune ? cleanBoth(start) : start;
         Mask rootB  = bensonAreas ? Benson::area(root.b) : 0, rootW = bensonAreas ? Benson::area(root.w) : 0;

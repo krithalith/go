@@ -1,6 +1,11 @@
 #include "ref_retro_dense.hpp"
 #include "forward_solve.hpp"
+#include "job_solve.hpp"
+#include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdio>
+#include <thread>
 #include <vector>
 
 // ---------------------------------------------------------------------------
@@ -53,20 +58,28 @@ static void run(int positions) {
         starts.push_back(St{b, w, -1, 1 + (int)(mix64(seed++) & 1)});
     }
 
-    for (int mode = 0; mode < 2; mode++) {
+    // mode: 0 plain, 1 Benson (one df-pn search); 2 / 3 the same on the job tree, 1 thread;
+    // 4 / 5 on the job tree, 2 threads. Tiny jobs, so the tree is used.
+    for (int mode = 0; mode < 6; mode++) {
         F f;
         f.verbose = false;
         f.resizeTable(20);
         f.nodeLimit = 2000000;
         f.verify    = truth;
-        if (mode) {
+        if (mode & 1) {
             f.bensonPrune = true;
             f.adjudicate  = [](const St &, auto ab, auto aw) { return BT::template decide<K>(ab, aw); };
         }
         u64 wrong = 0, stopped = 0, checked = 0, violations = 0, cleaned = 0, banned = 0;
         for (const St &s : starts)
             for (int p = 1; p <= 2; p++) {
-                int r = f.solve(s, p);
+                int r;
+                if (mode < 2) r = f.solve(s, p);
+                else {
+                    JobSolve<M, N, K> js(f);
+                    js.threads = mode < 4 ? 1 : 2, js.jobNodes = 64, js.verbose = false;
+                    r = js.solve(s, p);
+                }
                 checked += f.stats.verified, violations += f.stats.violations;
                 cleaned += f.stats.cleaned, banned += f.stats.banned;
                 if (r < 0) { stopped++; continue; }
@@ -74,15 +87,54 @@ static void run(int positions) {
                 wrong += (r == 1) != want;
             }
         char what[220];
+        static const char *names[] = {"plain", "Benson", "plain, job tree", "Benson, job tree", "plain, job tree x2",
+                                      "Benson, job tree x2"};
         snprintf(what, sizeof what, "%s: %zu positions (%d with stones in an area) x 2 provers, %llu wrong, "
                  "%llu stopped; %llu checks, %llu bad; %llu banned, %llu cleaned",
-                 mode ? "Benson" : "plain ", starts.size(), inside, wrong, stopped, checked, violations, banned, cleaned);
+                 names[mode], starts.size(), inside, wrong, stopped, checked, violations, banned, cleaned);
         check(what, wrong == 0 && stopped == 0 && violations == 0);
     }
 }
 
+// Shared table entries are loaded and stored whole (one aligned 16-byte access each): writers
+// (half of the hardware threads) keep overwriting one entry with two different values while readers check that they only
+// ever see one value or the other, never a mix.
+static void tornEntries(double seconds) {
+    using F = ForwardSolve<3, 3, 0.5f>;
+    using E = F::Entry;
+    alignas(64) static E slot;
+    const E a{0x0123456789abcdefULL, 0x11111111u, 0x22222222u}, b{0xfedcba9876543210ULL, 0x33333333u, 0x44444444u};
+    F::Table::save(slot, a);
+    std::atomic<bool> done{false};
+    std::atomic<unsigned long long> reads{0}, torn{0};
+    auto same = [](const E &x, const E &y) { return x.key == y.key && x.pn == y.pn && x.dn == y.dn; };
+    std::vector<std::thread> th;
+    const int half = std::max(1u, std::thread::hardware_concurrency() / 2); // all cores: half write, half read
+    for (int w = 0; w < half; w++)
+        th.emplace_back([&, w] {
+            for (unsigned long long i = 0; !done; i++) F::Table::save(slot, (i + w) & 1 ? a : b);
+        });
+    for (int r = 0; r < half; r++)
+        th.emplace_back([&] {
+            unsigned long long n = 0, bad = 0;
+            while (!done) {
+                E e = F::Table::load(slot);
+                n++, bad += !same(e, a) && !same(e, b);
+            }
+            reads += n, torn += bad;
+        });
+    std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
+    done = true;
+    for (auto &t : th) t.join();
+    char what[220];
+    snprintf(what, sizeof what, "table entries under %d writers and %d readers: %llu reads, %llu torn", half, half, reads.load(),
+             torn.load());
+    check(what, torn == 0 && reads > 0);
+}
+
 int main() {
     printf("ForwardSolve vs DenseRetro\n");
+    tornEntries(3.0);
     run<3, 3, 0.5f>(300);
     run<3, 4, 0.5f>(300);
     run<3, 4, 2.5f>(300);

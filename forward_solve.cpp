@@ -21,13 +21,17 @@
 //   -l        lazy: ask the table when a position is first entered, not for every new child
 //   -t BITS   table of 2^BITS entries, 16 bytes each (default 24)
 //   -e EPS    threshold growth (default 0.25)
-//   -n NODES  stop after about this many nodes
+//   -n NODES  stop after about this many nodes (single search only)
+//   -j THREADS  search with the job tree (job_solve.hpp) on this many threads (1 = the job tree
+//             on one thread); without -j, one plain df-pn search
+//   -J NODES  with -j: nodes per job (default 100000)
 //   -r FILE   check every proof, disproof and adjudication against a dense solution
 //             (test_ref_retro_dense_run -d; "dir/auto" as there)
 //   -V        solve the board densely first and check against that (small boards)
 //   -r and -V need the dense solver: boards up to 30 points.
 #include "ref_retro_dense.hpp"
 #include "forward_solve.hpp"
+#include "job_solve.hpp"
 #include "wall_bound.hpp"
 #include <pthread.h>
 #include <type_traits>
@@ -102,7 +106,8 @@ int main(int argc, char **argv) {
     setvbuf(stdout, nullptr, _IOLBF, 0);
     std::vector<int> startMoves;
     std::string startText = "the empty board", readPath;
-    int prover = 1, ttBits = 24;
+    int prover = 1, ttBits = 24, threads = 0;
+    unsigned long long jobNodes = 100000;
     bool over = false;
     bool benson = false, prune = false, wall = false, bonus = false, dense = false, lazy = false;
     std::vector<const char *> tableFiles;
@@ -129,6 +134,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "-t") && i + 1 < argc) ttBits = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-e") && i + 1 < argc) eps = atof(argv[++i]);
         else if (!strcmp(argv[i], "-n") && i + 1 < argc) limit = strtoull(argv[++i], nullptr, 10);
+        else if (!strcmp(argv[i], "-j") && i + 1 < argc) threads = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-J") && i + 1 < argc) jobNodes = strtoull(argv[++i], nullptr, 10);
         else if (!strcmp(argv[i], "-r") && i + 1 < argc) readPath = argv[++i];
         else { fprintf(stderr, "unknown option %s (see the top of the source)\n", argv[i]); return 2; }
     }
@@ -229,12 +236,20 @@ int main(int argc, char **argv) {
 
     for (int p : prover ? std::vector<int>{prover} : std::vector<int>{1, 2}) {
         Job job{&f, start, p, 0};
-        pthread_attr_t attr; // the recursion is as deep as the longest line: give it a big stack
-        pthread_attr_init(&attr);
-        pthread_attr_setstacksize(&attr, (size_t)4 << 30);
-        pthread_t th;
-        if (pthread_create(&th, &attr, runJob, &job)) { perror("pthread_create"); return 1; }
-        pthread_join(th, nullptr);
+        unsigned long long jobsRun = 0, expanded = 0;
+        if (threads > 0) {
+            JobSolve<RM, RN, KOMI> js(f);
+            js.threads = threads, js.jobNodes = jobNodes;
+            job.result = js.solve(start, p);
+            jobsRun = js.jobsRun, expanded = js.expanded;
+        } else {
+            pthread_attr_t attr; // the recursion is as deep as the longest line: give it a big stack
+            pthread_attr_init(&attr);
+            pthread_attr_setstacksize(&attr, (size_t)4 << 30);
+            pthread_t th;
+            if (pthread_create(&th, &attr, runJob, &job)) { perror("pthread_create"); return 1; }
+            pthread_join(th, nullptr);
+        }
         auto &s = f.stats;
         const char *who = p == 1 ? "black" : "white";
         printf("\n%s as prover: %s\n", who,
@@ -243,9 +258,11 @@ int main(int argc, char **argv) {
         printf("  children generated  %llu, of which %llu repeated the line; %llu symmetric twins dropped\n", s.children, s.repetitions, s.twins);
         if (prune) printf("  Benson pruning      %llu moves skipped, %llu children cleaned\n", s.banned, s.cleaned);
         if (adjudicate) printf("  adjudicated         %llu of %llu positions asked (%.2f%%)\n", s.adjudicated, s.adjCalls, 100.0 * s.adjudicated / std::max(1ULL, s.adjCalls));
-        printf("  final results       %llu proofs, %llu disproofs; %llu disproofs held only on the line\n", s.proofs, s.disproofs, s.lineDisproofs);
-        printf("  table               %llu entries used, %llu unresolved evicted, %llu not stored, %llu final results lost\n", s.entries, s.evicted, s.dropped, s.finalsLost);
+        printf("  final results       %llu proofs, %llu disproofs searched; %llu disproofs held only on the line\n", s.proofs, s.disproofs, s.lineDisproofs);
+        printf("  table               %llu entries used; replaced %llu unresolved, %llu final\n", s.entries, s.evicted, s.finalsLost);
         printf("  deepest line        %d\n", s.maxDepth);
+        if (threads > 0)
+            printf("  job tree            %llu jobs of at most %llu nodes on %d threads, %llu nodes expanded\n", jobsRun, jobNodes, threads, expanded);
         if (haveTruth) printf("  checked             %llu results, %llu violations %s\n", s.verified + s.violations, s.violations, s.violations ? "*** ERROR ***" : "(OK)");
         if (job.result == 1) break;
     }
