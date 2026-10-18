@@ -1,0 +1,60 @@
+Forward solve 6x6 komi 6.5, from the position after 0,1
+  wall table 6x6: building the index ...
+  wall table 6x6: index done [74.6s], reading /media/kiefer/win1tb1/go/walltable-6x6.bin ...
+  wall table 6x6: ready [104.4s]
+  wall table 6x6 (4x6 region): 82131661423 states, 4 placements on the 6x6 board
+  adjudication: Benson (with pruning) + wall table with the Benson area in the wall rows | table 2^30 entries (17.2 GB), eps 0.25
+    1048576 nodes, 955235 table entries, 14152 proofs, 2 disproofs, depth 4 [94s]
+      root: white to move, pn 905 dn 17517 | 36 moves: 0 win, 1 refuted, 35 open, 0 untouched | open: 0,5 905/34, 4,0 905/189, 0,4 910/189, 0,3 914/250
+      after 4,0: black to move, pn 1116 dn 551 | 35 replies: 1 answered, 0 refuting, 34 open, 0 untouched | open: 3,0 32/551, 2,2 32/551, 5,5 32/552, 1,5 32/552
+      after 4,0 2,2: white to move, pn 46 dn 643 | 34 moves: 0 win, 0 refuted, 34 open, 0 untouched | open: 4,5 46/1, 5,3 47/31, 5,5 48/1, 0,0 49/1
+      after 4,0 2,2 4,5: black to move, pn 46 dn 1 | 33 replies: 1 answered, 0 refuting, 16 open, 16 untouched | open: 2,3 1/32, 3,2 1/32, 3,3 1/32, 1,2 1/32
+    2097152 nodes, 1884418 table entries, 36438 proofs, 40 disproofs, depth 20 [177s]
+      root: white to move, pn 1263 dn 26956 | 36 moves: 0 win, 1 refuted, 35 open, 0 untouched | open: 4,4 1263/1085, 5,1 1274/670, 4,2 1288/882, 3,3 1289/1021
+      after 4,4: black to move, pn 501 dn 4312 | 35 replies: 28 answered, 0 refuting, 7 open, 0 untouched | open: 4,2 39/4312, 4,1 8/4335, 2,4 69/4336, 3,0 7/4413
+      after 4,4 4,2: white to move, pn 39 dn 4312 | 34 moves: 0 win, 0 refuted, 34 open, 0 untouched | open: 3,3 39/3111, 5,0 93/32, 0,0 93/32, 2,0 93/32
+      after 4,4 4,2 3,3: black to move, pn 46 dn 3113 | 33 replies: 30 answered, 0 refuting, 3 open, 0 untouched | open: 2,4 11/3113, 1,3 27/3899, 1,4 8/3986
+    3145728 nodes, 2788534 table entries, 59140 proofs, 6070 disproofs, depth 19 [219s]
+      root: white to move, pn 1263 dn 26956 | 36 moves: 0 win, 1 refuted, 35 open, 0 untouched | open: 4,4 1263/1085, 5,1 1274/670, 4,2 1288/882, 3,3 1289/1021
+      after 4,4: black to move, pn 306 dn 14304 | 35 replies: 32 answered, 0 refuting, 3 open, 0 untouched | open: 3,3 226/14304, 2,4 44/16908, 4,2 36/17995
+      after 4,4 3,3: white to move, pn 226 dn 14304 | 34 moves: 0 win, 0 refuted, 34 open, 0 untouched | open: 3,4 226/10796, 3,0 372/32, 5,2 380/32, 0,4 384/32
+      after 4,4 3,3 3,4: black to move, pn 226 dn 10796 | 33 replies: 29 answered, 0 refuting, 4 open, 0 untouched | open: 2,3 182/10796, 3,2 20/10799, 2,4 22/10804, 1,3 2/10806
+    4194304 nodes, 3689210 table entries, 78320 proofs, 12996 disproofs, depth 13 [259s]
+      root: white to move, pn 1263 dn 26956 | 36 moves: 0 win, 1 refuted, 35 open, 0 untouched | open: 4,4 1263/1085, 5,1 1274/670, 4,2 1288/882, 3,3 1289/1021
+      after 4,4: black to move, pn 279 dn 28121 | 35 replies: 33 answered, 0 refuting, 2 open, 0 untouched | open: 3,3 265/28121, 4,2 14/35164
+      after 4,4 3,3: white to move, pn 265 dn 28121 | 34 moves: 0 win, 0 refuted, 34 open, 0 untouched | open: 3,4 265/24613, 3,0 372/32, 5,2 380/32, 0,4 384/32
+      after 4,4 3,3 3,4: black to move, pn 265 dn 24613 | 33 replies: 31 answered, 0 refuting, 2 open, 0 untouched | open: 2,3 261/24613, 3,2 4/24999
+    5242880 nodes, 4587821 table entries, 98130 proofs, 23127 disproofs, depth 17 [296s]
+      root: white to move, pn 1263 dn 26956 | 36 moves: 0 win, 1 refuted, 35 open, 0 untouched | open: 4,4 1263/1085, 5,1 1274/670, 4,2 1288/882, 3,3 1289/1021
+      after 4,4: black to move, pn 279 dn 28121 | 35 replies: 33 answered, 0 refuting, 2 open, 0 untouched | open: 3,3 265/28121, 4,2 14/35164
+      after 4,4 3,3: white to move, pn 265 dn 28121 | 34 moves: 0 win, 0 refuted, 34 open, 0 untouched | open: 3,4 265/24613, 3,0 372/32, 5,2 380/32, 0,4 384/32
+      after 4,4 3,3 3,4: black to move, pn 310 dn 31250 | 33 replies: 32 answered, 0 refuting, 1 open, 0 untouched | open: 2,3 310/31250
+    6291456 nodes, 5493504 table entries, 119998 proofs, 26822 disproofs, depth 13 [342s]
+      root: white to move, pn 1263 dn 26956 | 36 moves: 0 win, 1 refuted, 35 open, 0 untouched | open: 4,4 1263/1085, 5,1 1274/670, 4,2 1288/882, 3,3 1289/1021
+      after 4,4: black to move, pn 391 dn 43956 | 35 replies: 33 answered, 0 refuting, 2 open, 0 untouched | open: 3,3 372/43956, 4,2 19/54952
+      after 4,4 3,3: white to move, pn 399 dn 46323 | 34 moves: 0 win, 0 refuted, 34 open, 0 untouched | open: 1,4 399/32, 4,3 399/901, 2,4 404/1, 3,4 404/40448
+      after 4,4 3,3 4,3: black to move, pn 260 dn 10089 | 33 replies: 29 answered, 0 refuting, 4 open, 0 untouched | open: 3,2 188/10089, 3,4 27/12263, 4,1 6/13354, 2,3 39/33843
+    7340032 nodes, 6378462 table entries, 140467 proofs, 37249 disproofs, depth 19 [377s]
+      root: white to move, pn 1263 dn 26956 | 36 moves: 0 win, 1 refuted, 35 open, 0 untouched | open: 4,4 1263/1085, 5,1 1274/670, 4,2 1288/882, 3,3 1289/1021
+      after 4,4: black to move, pn 389 dn 68693 | 35 replies: 33 answered, 0 refuting, 2 open, 0 untouched | open: 3,3 360/68693, 4,2 29/85870
+      after 4,4 3,3: white to move, pn 360 dn 68693 | 34 moves: 0 win, 0 refuted, 34 open, 0 untouched | open: 4,3 360/23271, 1,4 399/32, 2,4 404/1, 3,4 404/40448
+      after 4,4 3,3 4,3: black to move, pn 360 dn 23271 | 33 replies: 30 answered, 0 refuting, 3 open, 0 untouched | open: 3,2 281/23271, 3,4 40/23271, 2,3 39/33843
+    8388608 nodes, 7272092 table entries, 159645 proofs, 44385 disproofs, depth 17 [418s]
+      root: white to move, pn 1263 dn 26956 | 36 moves: 0 win, 1 refuted, 35 open, 0 untouched | open: 4,4 1263/1085, 5,1 1274/670, 4,2 1288/882, 3,3 1289/1021
+      after 4,4: black to move, pn 389 dn 68693 | 35 replies: 33 answered, 0 refuting, 2 open, 0 untouched | open: 3,3 360/68693, 4,2 29/85870
+      after 4,4 3,3: white to move, pn 404 dn 75770 | 34 moves: 0 win, 0 refuted, 34 open, 0 untouched | open: 3,4 404/40448, 5,1 405/32, 4,1 408/32, 2,5 409/32
+      after 4,4 3,3 3,4: black to move, pn 404 dn 40448 | 33 replies: 32 answered, 0 refuting, 1 open, 0 untouched | open: 2,3 404/40448
+    9437184 nodes, 8163997 table entries, 184588 proofs, 53520 disproofs, depth 19 [461s]
+      root: white to move, pn 1263 dn 26956 | 36 moves: 0 win, 1 refuted, 35 open, 0 untouched | open: 4,4 1263/1085, 5,1 1274/670, 4,2 1288/882, 3,3 1289/1021
+      after 4,4: black to move, pn 389 dn 68693 | 35 replies: 33 answered, 0 refuting, 2 open, 0 untouched | open: 3,3 360/68693, 4,2 29/85870
+      after 4,4 3,3: white to move, pn 492 dn 85686 | 34 moves: 0 win, 0 refuted, 34 open, 0 untouched | open: 2,3 492/3179, 0,4 492/32, 5,2 496/32, 5,3 497/32
+      after 4,4 3,3 2,3: black to move, pn 286 dn 8269 | 33 replies: 30 answered, 0 refuting, 3 open, 0 untouched | open: 3,4 239/8269, 3,2 42/8306, 2,2 5/10342
+
+white as prover: PROVEN, it wins
+  nodes expanded      10506775  (21683 per second, 484.6s)
+  children generated  231377010, of which 293 repeated the line; 62572 symmetric twins dropped
+  Benson pruning      151168 moves skipped, 82285 children cleaned
+  adjudicated         37091105 of 211032235 positions asked (17.58%)
+  final results       215185 proofs, 85419 disproofs searched; 266 disproofs held only on the line
+  table               9030420 entries used; replaced 0 unresolved, 0 final
+  deepest line        47

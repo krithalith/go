@@ -1,0 +1,12 @@
+Forward solve 5x5 komi 2.5, from the position after 1,2
+  wall table 6x5 (4x5 region, overhanging): 1069298954 states, 4 placements on the 5x5 board
+  adjudication: Benson (with pruning) + overhanging wall table with the Benson area in the wall rows | table 2^30 entries (17.2 GB), eps 0.25
+
+black as prover: PROVEN, it wins
+  nodes expanded      1017271  (73589 per second, 13.8s)
+  children generated  10782196, of which 1493 repeated the line
+  Benson pruning      58542 moves skipped, 15999 children cleaned
+  adjudicated         1045156 of 7562286 positions asked (13.82%)
+  final results       532895 proofs, 630630 disproofs; 2727 disproofs held only on the line
+  table               1764841 entries used, 0 unresolved evicted, 0 not stored, 0 final results lost
+  deepest line        40

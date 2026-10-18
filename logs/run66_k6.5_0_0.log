@@ -1,0 +1,15 @@
+Forward solve 6x6 komi 6.5, from the position after 0,0
+  wall table 6x6: building the index ...
+  wall table 6x6: index done [74.5s], reading /media/kiefer/win1tb1/go/walltable-6x6.bin ...
+  wall table 6x6: ready [103.6s]
+  wall table 6x6 (4x6 region): 82131661423 states, 4 placements on the 6x6 board
+  adjudication: Benson (with pruning) + wall table with the Benson area in the wall rows | table 2^30 entries (17.2 GB), eps 0.25
+
+white as prover: PROVEN, it wins
+  nodes expanded      193383  (13474 per second, 14.4s)
+  children generated  5454158, of which 2 repeated the line; 22750 symmetric twins dropped
+  Benson pruning      64 moves skipped, 65 children cleaned
+  adjudicated         1095760 of 5078414 positions asked (21.58%)
+  final results       6623 proofs, 28 disproofs searched; 2 disproofs held only on the line
+  table               170196 entries used; replaced 0 unresolved, 0 final
+  deepest line        33

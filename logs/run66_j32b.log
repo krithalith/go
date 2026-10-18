@@ -1,0 +1,528 @@
+Forward solve 6x6 komi 6.5, from the empty board
+  wall table 6x6: building the index ...
+  wall table 6x6: index done [75.7s], reading /media/kiefer/win1tb1/go/walltable-6x6.bin ...
+  wall table 6x6: ready [107.5s]
+  wall table 6x6 (4x6 region): 82131661423 states, 4 placements on the 6x6 board
+  adjudication: Benson (with pruning) + wall table with the Benson area in the wall rows | table 2^30 entries (17.2 GB), eps 0.25
+    4857442 nodes in 440 jobs (161763 per second), tree 654 nodes, 601 open leaves, 31 jobs running [30s]
+      root: black to move, pn 7364 dn 2709, work 8.0M, 31 running | 7 moves: 2 settled, 5 open
+        2,2: white to move, pn 3955 dn 3954, work 7.0M, 27 running | 21 moves: 1 settled, 20 open
+          0,4: black to move, pn 3955 dn 1, work 1.2M, 11 running | 35 moves: 1 settled, 34 open
+            5,2: white to move, pn 1 dn 1, work 100.0K, 1 running | job running
+            3,5: white to move, pn 1 dn 1, work 100.0K, 1 running | job running
+            3,0: white to move, pn 1 dn 1, work 100.0K, 1 running | job running
+            2,5: white to move, pn 1 dn 1, work 100.0K, 1 running | job running
+            2,0: white to move, pn 1 dn 1, work 100.0K, 1 running | job running
+          4,4: black to move, pn 4278 dn 1116, work 1.0M, 7 running | 20 moves: 5 settled, 15 open
+            4,5: white to move, pn 374 dn 1542, work 120.0K, 1 running | job running
+            1,4: white to move, pn 265 dn 1697, work 120.0K, 1 running | job running
+            0,2: white to move, pn 199 dn 1895, work 120.0K, 1 running | job running
+            0,3: white to move, pn 240 dn 1790, work 120.0K, 1 running | job running
+            1,5: white to move, pn 199 dn 1802, work 120.0K, 1 running | job running
+          0,2: black to move, pn 5618 dn 1, work 940.0K, 8 running | 35 moves: 1 settled, 34 open
+            5,3: white to move, pn 1 dn 1, work 100.0K, 1 running | job running
+            5,2: white to move, pn 1 dn 1, work 100.0K, 1 running | job running
+            3,5: white to move, pn 1 dn 1, work 100.0K, 1 running | job running
+            3,0: white to move, pn 1 dn 1, work 100.0K, 1 running | job running
+            2,5: white to move, pn 1 dn 1, work 100.0K, 1 running | job running
+          3,3: black to move, pn 4010 dn 1354, work 374.5K | 20 moves: 5 settled, 15 open
+            4,4: white to move, pn 437 dn 1354, work 32.0K
+            4,5: white to move, pn 329 dn 1402, work 22.3K
+            2,3: white to move, pn 360 dn 2511, work 20.0K
+            1,2: white to move, pn 209 dn 2245, work 20.0K
+            1,3: white to move, pn 260 dn 2089, work 20.0K
+          2,5: black to move, pn 8227 dn 1, work 310.0K, 1 running | 35 moves: 1 settled, 34 open
+            5,3: white to move, pn 1 dn 1, work 100.0K, 1 running | job running
+            3,2: white to move, pn 394 dn 1217, work 10.0K
+            5,2: white to move, pn 388 dn 1255, work 10.0K
+            3,5: white to move, pn 416 dn 1147, work 10.0K
+            3,0: white to move, pn 377 dn 1232, work 10.0K
+        1,2: white to move, pn 1423 dn 3751, work 210.0K, 1 running | job running
+        1,1: white to move, pn 644 dn 2709, work 210.0K, 1 running | job running
+        0,2: white to move, pn 760 dn 3517, work 210.0K, 1 running | job running
+        0,1: white to move, pn 582 dn 3531, work 210.0K, 1 running | job running
+    10210132 nodes in 626 jobs (170029 per second), tree 654 nodes, 589 open leaves, 31 jobs running [60s]
+      root: black to move, pn 9455 dn 5204, work 13.3M, 31 running | 7 moves: 2 settled, 5 open
+        2,2: white to move, pn 4631 dn 12476, work 11.8M, 27 running | 21 moves: 1 settled, 20 open
+          3,3: black to move, pn 4631 dn 4332, work 3.5M, 11 running | 20 moves: 9 settled, 11 open
+            1,4: white to move, pn 50 dn 10469, work 379.5K, 1 running | job running
+            4,5: white to move, pn 178 dn 4656, work 332.3K, 1 running | job running
+            1,5: white to move, pn 112 dn 6466, work 330.0K, 1 running | job running
+            3,4: white to move, pn 603 dn 5684, work 266.3K, 1 running | job running
+            3,5: white to move, pn 543 dn 4476, work 260.2K, 1 running | job running
+          4,4: black to move, pn 5618 dn 2952, work 3.0M, 10 running | 20 moves: 8 settled, 12 open
+            1,5: white to move, pn 92 dn 6543, work 320.0K, 1 running | job running
+            0,3: white to move, pn 412 dn 5359, work 278.1K, 1 running | job running
+            2,3: white to move, pn 649 dn 5795, work 255.4K, 1 running | job running
+            3,5: white to move, pn 573 dn 5251, work 231.1K, 1 running | job running
+            1,3: white to move, pn 417 dn 5083, work 222.2K, 1 running | job running
+          1,1: black to move, pn 6139 dn 757, work 760.9K, 5 running | 20 moves: 1 settled, 19 open
+            5,5: white to move, pn 205 dn 908, work 120.9K, 1 running | job running
+            4,4: white to move, pn 235 dn 1060, work 120.0K, 1 running | job running
+            0,0: white to move, pn 252 dn 757, work 110.0K, 1 running | job running
+            1,5: white to move, pn 260 dn 1086, work 110.0K, 1 running | job running
+            0,1: white to move, pn 296 dn 1057, work 110.0K, 1 running | job running
+          2,3: black to move, pn 6112 dn 1632, work 650.8K, 1 running | 35 moves: 5 settled, 30 open
+            1,3: white to move, pn 342 dn 1632, work 110.0K, 1 running | job running
+            1,0: white to move, pn 193 dn 2009, work 36.4K
+            0,4: white to move, pn 202 dn 2010, work 34.6K
+            1,5: white to move, pn 119 dn 2043, work 31.4K
+            5,4: white to move, pn 190 dn 2420, work 30.0K
+          3,4: black to move, pn 6381 dn 1174, work 399.6K | 35 moves: 2 settled, 33 open
+            5,5: white to move, pn 100 dn 1389, work 22.4K
+            4,3: white to move, pn 585 dn 2036, work 20.0K
+            4,4: white to move, pn 466 dn 2242, work 20.0K
+            4,1: white to move, pn 166 dn 2332, work 20.0K
+            4,0: white to move, pn 194 dn 1859, work 20.0K
+        1,1: white to move, pn 545 dn 6506, work 469.0K, 1 running | job running
+        1,2: white to move, pn 1939 dn 5204, work 310.0K, 1 running | job running
+        0,2: white to move, pn 1573 dn 5825, work 310.0K, 1 running | job running
+        0,1: white to move, pn 767 dn 5298, work 310.0K, 1 running | job running
+    18240798 nodes in 841 jobs (202267 per second), tree 654 nodes, 577 open leaves, 31 jobs running [90s]
+      root: black to move, pn 8457 dn 6863, work 21.3M, 31 running | 7 moves: 2 settled, 5 open
+        2,2: white to move, pn 3298 dn 27223, work 18.8M, 27 running | 21 moves: 1 settled, 20 open
+          3,3: black to move, pn 3298 dn 8488, work 6.0M, 8 running | 20 moves: 12 settled, 8 open
+            3,4: white to move, pn 27 dn 40360, work 754.6K, 1 running | job running
+            4,5: white to move, pn 63 dn 37213, work 732.3K, 1 running | job running
+            2,4: white to move, pn 46 dn 37377, work 604.5K, 1 running | job running
+            3,5: white to move, pn 152 dn 8991, work 560.2K, 1 running | job running
+            2,5: white to move, pn 586 dn 9129, work 454.2K, 1 running | job running
+          4,4: black to move, pn 7511 dn 6841, work 4.2M, 2 running | 20 moves: 9 settled, 11 open
+            0,3: white to move, pn 520 dn 8352, work 378.1K
+            2,3: white to move, pn 872 dn 11668, work 355.4K
+            3,5: white to move, pn 676 dn 7761, work 331.1K, 1 running | job running
+            1,3: white to move, pn 533 dn 7169, work 322.2K, 1 running | job running
+            4,5: white to move, pn 803 dn 9754, work 320.0K
+          2,3: black to move, pn 5085 dn 4201, work 3.2M, 11 running | 35 moves: 10 settled, 25 open
+            1,4: white to move, pn 203 dn 5472, work 288.3K, 1 running | job running
+            3,3: white to move, pn 395 dn 5174, work 244.8K, 1 running | job running
+            5,4: white to move, pn 141 dn 4943, work 222.8K, 1 running | job running
+            5,3: white to move, pn 354 dn 5194, work 199.9K, 1 running | job running
+            4,3: white to move, pn 248 dn 5573, work 182.6K, 1 running | job running
+          3,4: black to move, pn 7108 dn 1518, work 772.4K, 2 running | 35 moves: 4 settled, 31 open
+            3,2: white to move, pn 271 dn 1518, work 110.0K, 1 running | job running
+            5,4: white to move, pn 270 dn 1523, work 110.0K, 1 running | job running
+            5,5: white to move, pn 46 dn 1804, work 32.4K
+            0,2: white to move, pn 116 dn 4514, work 20.0K
+            1,5: white to move, pn 194 dn 2387, work 20.0K
+          0,0: black to move, pn 7570 dn 1089, work 674.4K, 4 running | 20 moves: 1 settled, 19 open
+            3,5: white to move, pn 235 dn 1089, work 110.0K, 1 running | job running
+            2,5: white to move, pn 235 dn 1089, work 110.0K, 1 running | job running
+            0,3: white to move, pn 235 dn 1089, work 110.0K, 1 running | job running
+            0,2: white to move, pn 235 dn 1089, work 110.0K, 1 running | job running
+            5,5: white to move, pn 606 dn 1327, work 24.4K
+        1,1: white to move, pn 518 dn 9393, work 769.0K, 1 running | job running
+        0,1: white to move, pn 522 dn 8738, work 610.0K, 1 running | job running
+        1,2: white to move, pn 2204 dn 6863, work 510.0K, 1 running | job running
+        0,2: white to move, pn 1915 dn 8002, work 510.0K, 1 running | job running
+    27181451 nodes in 1096 jobs (225972 per second), tree 654 nodes, 533 open leaves, 31 jobs running [120s]
+      root: black to move, pn 6482 dn 8503, work 30.3M, 31 running | 7 moves: 2 settled, 5 open
+        2,2: white to move, pn 1093 dn 43134, work 27.0M, 27 running | 21 moves: 1 settled, 20 open
+          3,3: black to move, pn 1093 dn 12504, work 6.9M, 1 running | 20 moves: 19 settled, 1 open
+            4,4: white to move, pn 1093 dn 12504, work 642.0K, 1 running | job running
+          2,3: black to move, pn 1682 dn 10759, work 6.5M, 6 running | 35 moves: 29 settled, 6 open
+            3,3: white to move, pn 648 dn 11604, work 518.4K, 1 running | job running
+            1,1: white to move, pn 93 dn 38179, work 508.7K, 1 running | job running
+            4,3: white to move, pn 221 dn 18429, work 467.6K, 1 running | job running
+            1,3: white to move, pn 400 dn 12096, work 436.5K, 1 running | job running
+            1,2: white to move, pn 258 dn 10759, work 397.9K, 1 running | job running
+          4,4: black to move, pn 7683 dn 6841, work 4.2M | 20 moves: 9 settled, 11 open
+            0,3: white to move, pn 520 dn 8352, work 378.1K
+            2,3: white to move, pn 872 dn 11668, work 355.4K
+            3,5: white to move, pn 739 dn 9403, work 331.1K
+            1,3: white to move, pn 642 dn 8886, work 322.2K
+            4,5: white to move, pn 803 dn 9754, work 320.0K
+          1,2: black to move, pn 5698 dn 3042, work 3.9M, 17 running | 35 moves: 17 settled, 18 open
+            2,0: white to move, pn 96 dn 8680, work 282.8K, 1 running | job running
+            0,4: white to move, pn 98 dn 7845, work 235.8K, 1 running | job running
+            3,4: white to move, pn 99 dn 8680, work 222.8K, 1 running | job running
+            0,0: white to move, pn 75 dn 8679, work 218.1K, 1 running | job running
+            3,5: white to move, pn 124 dn 7840, work 205.4K, 1 running | job running
+          3,4: black to move, pn 7856 dn 3137, work 937.0K | 35 moves: 5 settled, 30 open
+            5,4: white to move, pn 453 dn 3531, work 58.0K
+            4,0: white to move, pn 147 dn 3542, work 52.5K
+            4,3: white to move, pn 655 dn 3925, work 44.3K
+            1,5: white to move, pn 218 dn 3178, work 42.7K
+            5,5: white to move, pn 7 dn 3161, work 42.4K
+        1,1: white to move, pn 510 dn 13481, work 1.1M, 1 running | job running
+        0,1: white to move, pn 415 dn 11165, work 810.0K, 1 running | job running
+        0,2: white to move, pn 2004 dn 9679, work 710.0K, 1 running | job running
+        1,2: white to move, pn 2460 dn 8503, work 610.0K, 1 running | job running
+    37073630 nodes in 1546 jobs (246648 per second), tree 2561 nodes, 2012 open leaves, 31 jobs running [150s]
+      root: black to move, pn 5281 dn 10029, work 40.2M, 31 running | 7 moves: 2 settled, 5 open
+        2,2: white to move, pn 317 dn 52722, work 28.4M | 21 moves: 1 settled, 20 open
+          3,3: black to move, pn 317 dn 14038, work 6.9M | 20 moves: 19 settled, 1 open
+            4,4: white to move, pn 317 dn 14038, work 642.0K
+          2,3: black to move, pn 1615 dn 14058, work 6.9M | 35 moves: 29 settled, 6 open
+            4,3: white to move, pn 222 dn 27294, work 567.6K
+            1,3: white to move, pn 249 dn 15144, work 536.5K
+            3,3: white to move, pn 508 dn 14058, work 518.4K
+            1,1: white to move, pn 119 dn 51287, work 508.7K
+            1,2: white to move, pn 396 dn 15158, work 497.9K
+          1,2: black to move, pn 5324 dn 6815, work 5.0M | 35 moves: 20 settled, 15 open
+            3,4: white to move, pn 233 dn 16604, work 322.8K
+            0,0: white to move, pn 48 dn 17369, work 296.8K
+            2,0: white to move, pn 129 dn 10295, work 282.8K
+            1,4: white to move, pn 257 dn 7721, work 258.2K
+            1,3: white to move, pn 400 dn 7900, work 256.7K
+          4,4: black to move, pn 7686 dn 7683, work 4.3M | 20 moves: 9 settled, 11 open
+            0,3: white to move, pn 520 dn 8352, work 378.1K
+            0,4: white to move, pn 446 dn 8084, work 363.2K
+            2,3: white to move, pn 872 dn 11668, work 355.4K
+            3,5: white to move, pn 739 dn 9403, work 331.1K
+            1,3: white to move, pn 642 dn 8886, work 322.2K
+          3,4: black to move, pn 7904 dn 3161, work 947.2K | 35 moves: 5 settled, 30 open
+            5,4: white to move, pn 453 dn 3531, work 58.0K
+            4,0: white to move, pn 147 dn 3542, work 52.5K
+            4,3: white to move, pn 655 dn 3925, work 44.3K
+            1,5: white to move, pn 218 dn 3178, work 42.7K
+            5,5: white to move, pn 7 dn 3161, work 42.4K
+        0,1: white to move, pn 323 dn 21705, work 5.5M, 29 running | 36 moves: 1 settled, 35 open
+          3,4: black to move, pn 492 dn 1232, work 800.0K, 6 running | 35 moves: 29 settled, 6 open
+            4,2: white to move, pn 70 dn 2027, work 121.3K, 1 running | job running
+            2,4: white to move, pn 30 dn 3363, work 120.0K, 1 running | job running
+            4,3: white to move, pn 78 dn 1232, work 110.0K, 1 running | job running
+            4,1: white to move, pn 28 dn 3721, work 110.0K, 1 running | job running
+            4,4: white to move, pn 95 dn 1642, work 110.0K, 1 running | job running
+          3,2: black to move, pn 564 dn 433, work 794.6K, 7 running | 35 moves: 27 settled, 8 open
+            4,1: white to move, pn 157 dn 1197, work 110.0K, 1 running | job running
+            5,2: white to move, pn 17 dn 1456, work 110.0K, 1 running | job running
+            4,0: white to move, pn 76 dn 1199, work 110.0K, 1 running | job running
+            2,4: white to move, pn 86 dn 892, work 100.0K, 1 running | job running
+            3,4: white to move, pn 107 dn 681, work 100.0K, 1 running | job running
+          4,3: black to move, pn 456 dn 1916, work 710.3K, 4 running | 35 moves: 31 settled, 4 open
+            3,2: white to move, pn 44 dn 29001, work 170.0K, 1 running | job running
+            3,4: white to move, pn 105 dn 1916, work 120.0K, 1 running | job running
+            4,4: white to move, pn 87 dn 2027, work 120.0K, 1 running | job running
+            2,3: white to move, pn 220 dn 3014, work 110.0K, 1 running | job running
+          4,4: black to move, pn 323 dn 11702, work 649.1K, 3 running | 35 moves: 32 settled, 3 open
+            2,4: white to move, pn 54 dn 24794, work 230.0K, 1 running | job running
+            4,2: white to move, pn 38 dn 29698, work 219.0K, 1 running | job running
+            3,3: white to move, pn 231 dn 11702, work 200.0K, 1 running | job running
+          2,3: black to move, pn 399 dn 1571, work 610.2K, 2 running | 35 moves: 33 settled, 2 open
+            1,4: white to move, pn 212 dn 1679, work 123.6K, 1 running | job running
+            4,3: white to move, pn 187 dn 1571, work 121.3K, 1 running | job running
+        1,1: white to move, pn 166 dn 28760, work 4.6M | 21 moves: 1 settled, 20 open
+          2,3: black to move, pn 839 dn 3284, work 1.1M | 35 moves: 26 settled, 9 open
+            1,3: white to move, pn 26 dn 31740, work 120.0K
+            3,4: white to move, pn 95 dn 5908, work 120.0K
+            1,4: white to move, pn 14 dn 10001, work 120.0K
+            4,4: white to move, pn 116 dn 3823, work 120.0K
+            4,2: white to move, pn 8 dn 17915, work 110.0K
+          3,4: black to move, pn 651 dn 5159, work 945.4K | 35 moves: 29 settled, 6 open
+            4,2: white to move, pn 63 dn 17094, work 133.1K
+            4,3: white to move, pn 58 dn 5159, work 130.7K
+            4,4: white to move, pn 159 dn 8801, work 120.0K
+            2,3: white to move, pn 29 dn 16038, work 110.0K
+            3,2: white to move, pn 242 dn 5470, work 110.0K
+          4,4: black to move, pn 600 dn 15762, work 746.4K | 20 moves: 17 settled, 3 open
+            2,4: white to move, pn 37 dn 68900, work 298.4K
+            1,3: white to move, pn 36 dn 67973, work 247.9K
+            3,3: white to move, pn 527 dn 15762, work 200.0K
+          3,3: black to move, pn 166 dn 3602, work 432.8K | 20 moves: 18 settled, 2 open
+            2,4: white to move, pn 36 dn 67525, work 265.1K
+            4,4: white to move, pn 130 dn 3602, work 110.0K
+          2,4: black to move, pn 2103 dn 189, work 100.7K | 35 moves: 8 settled, 27 open
+            2,5: white to move, pn 94 dn 1095, work 10.0K
+            1,3: white to move, pn 195 dn 1042, work 10.0K
+            0,3: white to move, pn 54 dn 1096, work 10.0K
+            3,4: white to move, pn 100 dn 2460, work 10.0K
+            1,5: white to move, pn 10 dn 2012, work 10.0K
+        1,2: white to move, pn 2726 dn 10933, work 810.0K, 1 running | job running
+        0,2: white to move, pn 1749 dn 10029, work 810.0K, 1 running | job running
+    46563293 nodes in 1886 jobs (258141 per second), tree 2561 nodes, 1008 open leaves, 31 jobs running [180s]
+      root: black to move, pn 4056 dn 10617, work 49.7M, 31 running | 7 moves: 3 settled, 4 open
+        2,2: white to move, pn 16 dn 120583, work 33.8M, 22 running | 21 moves: 1 settled, 20 open
+          2,3: black to move, pn 1512 dn 16612, work 9.0M, 6 running | 35 moves: 29 settled, 6 open
+            4,3: white to move, pn 52 dn 39373, work 967.6K, 1 running | job running
+            1,3: white to move, pn 270 dn 26813, work 946.5K, 1 running | job running
+            4,4: white to move, pn 17 dn 196085, work 928.7K, 1 running | job running
+            3,3: white to move, pn 624 dn 17470, work 818.4K, 1 running | job running
+            1,1: white to move, pn 137 dn 104045, work 808.7K, 1 running | job running
+          1,2: black to move, pn 5031 dn 9019, work 7.6M, 11 running | 35 moves: 21 settled, 14 open
+            2,0: white to move, pn 145 dn 16842, work 539.2K, 1 running | job running
+            1,3: white to move, pn 532 dn 10585, work 533.7K, 1 running | job running
+            2,4: white to move, pn 46 dn 18208, work 528.1K, 1 running | job running
+            1,1: white to move, pn 141 dn 16246, work 472.6K, 1 running | job running
+            4,3: white to move, pn 78 dn 18993, work 466.9K, 1 running | job running
+          3,3: black to move, pn 16 dn 77124, work 7.3M, 1 running | 20 moves: 19 settled, 1 open
+            4,4: white to move, pn 16 dn 77124, work 1.0M, 1 running | job running
+          4,4: black to move, pn 7686 dn 7683, work 4.5M, 2 running | 20 moves: 9 settled, 11 open
+            0,4: white to move, pn 446 dn 8084, work 463.2K, 1 running | job running
+            1,4: white to move, pn 541 dn 7683, work 420.0K, 1 running | job running
+            0,3: white to move, pn 520 dn 8352, work 378.1K
+            2,3: white to move, pn 872 dn 11668, work 355.4K
+            3,5: white to move, pn 739 dn 9403, work 331.1K
+          3,4: black to move, pn 7935 dn 3178, work 1.2M, 2 running | 35 moves: 6 settled, 29 open
+            1,5: white to move, pn 218 dn 3178, work 142.7K, 1 running | job running
+            0,4: white to move, pn 239 dn 3191, work 136.8K, 1 running | job running
+            5,4: white to move, pn 453 dn 3531, work 58.0K
+            4,0: white to move, pn 147 dn 3542, work 52.5K
+            4,3: white to move, pn 655 dn 3925, work 44.3K
+        1,1: white to move, pn 51 dn 151972, work 8.5M, 7 running | 21 moves: 1 settled, 20 open
+          2,3: black to move, pn 829 dn 4779, work 2.2M, 1 running | 35 moves: 29 settled, 6 open
+            4,4: white to move, pn 58 dn 12779, work 307.7K
+            3,0: white to move, pn 37 dn 34395, work 278.5K
+            4,3: white to move, pn 365 dn 4779, work 272.6K, 1 running | job running
+            3,3: white to move, pn 99 dn 89750, work 270.0K
+            2,2: white to move, pn 150 dn 101548, work 260.0K
+          4,4: black to move, pn 625 dn 18401, work 1.9M, 3 running | 20 moves: 17 settled, 3 open
+            2,4: white to move, pn 51 dn 117736, work 718.4K, 1 running | job running
+            1,3: white to move, pn 51 dn 113179, work 667.9K, 1 running | job running
+            3,3: white to move, pn 523 dn 18401, work 500.0K, 1 running | job running
+          3,4: black to move, pn 345 dn 10243, work 1.7M, 2 running | 35 moves: 33 settled, 2 open
+            3,2: white to move, pn 216 dn 10243, work 410.0K, 1 running | job running
+            3,3: white to move, pn 129 dn 91216, work 410.0K, 1 running | job running
+          3,3: black to move, pn 51 dn 115404, work 875.7K, 1 running | 20 moves: 19 settled, 1 open
+            2,4: white to move, pn 51 dn 115404, work 695.1K, 1 running | job running
+          2,4: black to move, pn 1966 dn 2278, work 427.6K | 35 moves: 18 settled, 17 open
+            1,3: white to move, pn 113 dn 2314, work 32.4K
+            4,2: white to move, pn 189 dn 2713, work 31.0K
+            4,4: white to move, pn 419 dn 2516, work 30.8K
+            5,4: white to move, pn 18 dn 3092, work 30.0K
+            0,4: white to move, pn 43 dn 3312, work 30.0K
+        1,2: white to move, pn 2542 dn 11736, work 1.0M, 1 running | job running
+        0,2: white to move, pn 1447 dn 10617, work 1.0M, 1 running | job running
+    55481667 nodes in 2352 jobs (263671 per second), tree 5670 nodes, 3042 open leaves, 31 jobs running [210s]
+      root: black to move, pn 1062 dn 16101, work 58.6M, 31 running | 7 moves: 4 settled, 3 open
+        2,2: white to move, pn 22 dn 250098, work 34.3M | 21 moves: 1 settled, 20 open
+          2,3: black to move, pn 1476 dn 18129, work 9.0M | 35 moves: 29 settled, 6 open
+            4,3: white to move, pn 24 dn 65830, work 967.6K
+            1,3: white to move, pn 263 dn 30207, work 946.5K
+            3,3: white to move, pn 566 dn 22232, work 918.4K
+            4,4: white to move, pn 22 dn 238423, work 888.7K
+            1,1: white to move, pn 141 dn 110603, work 808.7K
+          1,2: black to move, pn 5472 dn 11543, work 7.9M | 35 moves: 22 settled, 13 open
+            2,0: white to move, pn 158 dn 18729, work 539.2K
+            1,3: white to move, pn 604 dn 11708, work 533.7K
+            3,4: white to move, pn 272 dn 23265, work 518.0K
+            0,0: white to move, pn 114 dn 25127, work 496.8K
+            3,1: white to move, pn 255 dn 17399, work 486.7K
+          3,3: black to move, pn 22 dn 201853, work 7.5M | 20 moves: 19 settled, 1 open
+            4,4: white to move, pn 22 dn 201853, work 1.2M | 19 moves: 0 settled, 19 open
+              2,3: black to move, pn 22 dn 189963, work 100.0K | 33 moves: 32 settled, 1 open
+              0,2: black to move, pn 1593 dn 584, work 20.0K | 33 moves: 1 settled, 32 open
+              1,2: black to move, pn 1013 dn 1266, work 11.1K | 33 moves: 16 settled, 17 open
+              pass: black to move, pn 1283 dn 532, work 0 | 19 moves: 1 settled, 18 open
+              5,5: black to move, pn 1201 dn 511, work 0 | 18 moves: 1 settled, 17 open
+          4,4: black to move, pn 7319 dn 8352, work 4.6M | 20 moves: 9 settled, 11 open
+            0,4: white to move, pn 171 dn 10339, work 440.3K
+            1,4: white to move, pn 412 dn 8647, work 420.0K
+            0,3: white to move, pn 520 dn 8352, work 378.1K
+            2,5: white to move, pn 627 dn 9833, work 355.5K
+            2,3: white to move, pn 872 dn 11668, work 355.4K
+          3,4: black to move, pn 7874 dn 3254, work 1.0M | 35 moves: 6 settled, 29 open
+            1,5: white to move, pn 135 dn 3989, work 80.8K
+            5,4: white to move, pn 453 dn 3531, work 58.0K
+            0,4: white to move, pn 261 dn 4069, work 57.3K
+            4,0: white to move, pn 147 dn 3542, work 52.5K
+            4,3: white to move, pn 655 dn 3925, work 44.3K
+        1,2: white to move, pn 916 dn 16101, work 6.7M, 31 running | 36 moves: 1 settled, 35 open
+          3,2: black to move, pn 2188 dn 1356, work 1.5M, 10 running | 35 moves: 25 settled, 10 open
+            3,0: white to move, pn 33 dn 4504, work 158.3K, 1 running | job running
+            4,5: white to move, pn 44 dn 9616, work 154.1K, 1 running | job running
+            2,4: white to move, pn 323 dn 4501, work 141.3K, 1 running | job running
+            3,3: white to move, pn 28 dn 78002, work 140.0K, 1 running | job running
+            3,4: white to move, pn 478 dn 1667, work 125.2K, 1 running | job running
+          2,2: black to move, pn 916 dn 789, work 1.3M, 4 running | 35 moves: 31 settled, 4 open
+            3,0: white to move, pn 32 dn 52929, work 327.2K, 1 running | job running
+            2,3: white to move, pn 352 dn 34631, work 290.0K, 1 running | job running
+            3,1: white to move, pn 268 dn 1957, work 123.1K, 1 running | job running
+            2,1: white to move, pn 264 dn 789, work 110.0K, 1 running | job running
+          3,3: black to move, pn 1284 dn 2344, work 1.1M, 5 running | 35 moves: 30 settled, 5 open
+            2,5: white to move, pn 64 dn 12591, work 217.8K, 1 running | job running
+            2,4: white to move, pn 171 dn 5724, work 210.0K, 1 running | job running
+            4,4: white to move, pn 497 dn 2398, work 122.8K, 1 running | job running
+            4,5: white to move, pn 244 dn 2344, work 119.4K, 1 running | job running
+            3,1: white to move, pn 308 dn 2734, work 111.9K, 1 running | job running
+          2,3: black to move, pn 1456 dn 1698, work 977.8K, 6 running | 35 moves: 28 settled, 7 open
+            5,1: white to move, pn 32 dn 71524, work 180.0K, 1 running | job running
+            4,4: white to move, pn 121 dn 11211, work 140.0K, 1 running | job running
+            3,4: white to move, pn 203 dn 2153, work 120.0K, 1 running | job running
+            4,3: white to move, pn 226 dn 2547, work 120.0K, 1 running | job running
+            2,5: white to move, pn 212 dn 1698, work 116.1K, 1 running | job running
+          4,3: black to move, pn 2829 dn 1718, work 548.6K, 3 running | 35 moves: 16 settled, 19 open
+            4,5: white to move, pn 148 dn 1880, work 120.0K, 1 running | job running
+            4,1: white to move, pn 123 dn 1853, work 110.0K, 1 running | job running
+            4,4: white to move, pn 356 dn 1718, work 110.0K, 1 running | job running
+            3,4: white to move, pn 304 dn 2148, work 39.5K
+            5,3: white to move, pn 187 dn 2242, work 22.3K
+        0,2: white to move, pn 124 dn 19837, work 3.8M | 36 moves: 1 settled, 35 open
+          4,3: black to move, pn 1146 dn 2558, work 858.4K | 35 moves: 27 settled, 8 open
+            4,4: white to move, pn 10 dn 4717, work 120.0K
+            2,2: white to move, pn 69 dn 10604, work 100.0K
+            3,1: white to move, pn 74 dn 5083, work 66.4K
+            3,4: white to move, pn 137 dn 2558, work 61.9K
+            2,4: white to move, pn 126 dn 2752, work 57.7K
+          3,2: black to move, pn 124 dn 3224, work 660.7K | 35 moves: 33 settled, 2 open
+            4,0: white to move, pn 45 dn 8931, work 125.6K
+            3,4: white to move, pn 79 dn 3224, work 110.0K
+          3,3: black to move, pn 472 dn 4514, work 613.4K | 35 moves: 33 settled, 2 open
+            1,4: white to move, pn 8 dn 83107, work 300.0K
+            4,4: white to move, pn 464 dn 4514, work 138.6K
+          2,3: black to move, pn 1990 dn 1248, work 200.8K | 35 moves: 19 settled, 16 open
+            3,5: white to move, pn 189 dn 1308, work 20.0K
+            1,3: white to move, pn 58 dn 1509, work 20.0K
+            3,4: white to move, pn 51 dn 1643, work 20.0K
+            1,4: white to move, pn 239 dn 1649, work 20.0K
+            0,3: white to move, pn 74 dn 1831, work 20.0K
+          2,4: black to move, pn 2555 dn 672, work 160.4K | 35 moves: 14 settled, 21 open
+            1,4: white to move, pn 179 dn 1216, work 10.0K
+            5,4: white to move, pn 102 dn 1602, work 10.0K
+            4,5: white to move, pn 52 dn 1641, work 10.0K
+            1,5: white to move, pn 38 dn 1642, work 10.0K
+            0,4: white to move, pn 149 dn 1371, work 10.0K
+    65795377 nodes in 2792 jobs (273582 per second), tree 5670 nodes, 1978 open leaves, 31 jobs running [240s]
+      root: black to move, pn 594 dn 75340, work 68.9M, 31 running | 7 moves: 5 settled, 2 open
+        2,2: white to move, pn 22 dn 250098, work 34.3M | 21 moves: 1 settled, 20 open
+          2,3: black to move, pn 1476 dn 18129, work 9.0M | 35 moves: 29 settled, 6 open
+            4,3: white to move, pn 24 dn 65830, work 967.6K
+            1,3: white to move, pn 263 dn 30207, work 946.5K
+            3,3: white to move, pn 566 dn 22232, work 918.4K
+            4,4: white to move, pn 22 dn 238423, work 888.7K
+            1,1: white to move, pn 141 dn 110603, work 808.7K
+          1,2: black to move, pn 5472 dn 11543, work 7.9M | 35 moves: 22 settled, 13 open
+            2,0: white to move, pn 158 dn 18729, work 539.2K
+            1,3: white to move, pn 604 dn 11708, work 533.7K
+            3,4: white to move, pn 272 dn 23265, work 518.0K
+            0,0: white to move, pn 114 dn 25127, work 496.8K
+            3,1: white to move, pn 255 dn 17399, work 486.7K
+          3,3: black to move, pn 22 dn 201853, work 7.5M | 20 moves: 19 settled, 1 open
+            4,4: white to move, pn 22 dn 201853, work 1.2M | 19 moves: 0 settled, 19 open
+              2,3: black to move, pn 22 dn 189963, work 100.0K | 33 moves: 32 settled, 1 open
+                2,0: white to move, pn 22 dn 189963, work 100.0K
+              0,2: black to move, pn 1593 dn 584, work 20.0K | 33 moves: 1 settled, 32 open
+                1,2: white to move, pn 290 dn 961, work 10.0K
+                1,0: white to move, pn 217 dn 961, work 10.0K
+                4,5: white to move, pn 30 dn 598, work 0
+                3,5: white to move, pn 46 dn 636, work 0
+                5,2: white to move, pn 30 dn 613, work 0
+              1,2: black to move, pn 1013 dn 1266, work 11.1K | 33 moves: 16 settled, 17 open
+                1,1: white to move, pn 76 dn 2658, work 10.0K
+                0,2: white to move, pn 33 dn 1287, work 0
+                5,4: white to move, pn 17 dn 1274, work 0
+                5,1: white to move, pn 1 dn 2099, work 0
+                1,5: white to move, pn 25 dn 1289, work 0
+              pass: black to move, pn 1283 dn 532, work 0 | 19 moves: 1 settled, 18 open
+                2,5: white to move, pn 31 dn 665, work 0
+                5,5: white to move, pn 339 dn 629, work 0
+                0,5: white to move, pn 48 dn 560, work 0
+                0,0: white to move, pn 292 dn 575, work 0
+                4,5: white to move, pn 31 dn 604, work 0
+              5,5: black to move, pn 1201 dn 511, work 0 | 18 moves: 1 settled, 17 open
+                0,3: white to move, pn 30 dn 585, work 0
+                0,5: white to move, pn 122 dn 613, work 0
+                0,0: white to move, pn 186 dn 511, work 0
+                4,5: white to move, pn 30 dn 611, work 0
+                1,5: white to move, pn 30 dn 609, work 0
+          4,4: black to move, pn 7319 dn 8352, work 4.6M | 20 moves: 9 settled, 11 open
+            0,4: white to move, pn 171 dn 10339, work 440.3K
+            1,4: white to move, pn 412 dn 8647, work 420.0K
+            0,3: white to move, pn 520 dn 8352, work 378.1K
+            2,5: white to move, pn 627 dn 9833, work 355.5K
+            2,3: white to move, pn 872 dn 11668, work 355.4K
+          3,4: black to move, pn 7874 dn 3254, work 1.0M | 35 moves: 6 settled, 29 open
+            1,5: white to move, pn 135 dn 3989, work 80.8K
+            5,4: white to move, pn 453 dn 3531, work 58.0K
+            0,4: white to move, pn 261 dn 4069, work 57.3K
+            4,0: white to move, pn 147 dn 3542, work 52.5K
+            4,3: white to move, pn 655 dn 3925, work 44.3K
+        1,2: white to move, pn 572 dn 75340, work 16.1M, 31 running | 36 moves: 1 settled, 35 open
+          3,2: black to move, pn 1522 dn 5707, work 3.4M, 6 running | 35 moves: 29 settled, 6 open
+            3,3: white to move, pn 48 dn 264401, work 711.5K, 1 running | job running
+            4,4: white to move, pn 165 dn 26329, work 620.6K, 1 running | job running
+            2,4: white to move, pn 256 dn 16680, work 429.6K, 1 running | job running
+            4,3: white to move, pn 133 dn 19867, work 383.1K, 1 running | job running
+            3,4: white to move, pn 539 dn 5707, work 325.2K, 1 running | job running
+          3,3: black to move, pn 983 dn 4933, work 2.6M, 4 running | 35 moves: 31 settled, 4 open
+            4,5: white to move, pn 96 dn 41789, work 713.1K, 1 running | job running
+            2,5: white to move, pn 25 dn 45088, work 537.8K, 1 running | job running
+            3,1: white to move, pn 256 dn 16439, work 511.9K, 1 running | job running
+            4,4: white to move, pn 606 dn 4933, work 222.8K, 1 running | job running
+          2,2: black to move, pn 572 dn 24603, work 2.4M, 2 running | 35 moves: 33 settled, 2 open
+            2,3: white to move, pn 440 dn 36822, work 620.0K, 1 running | job running
+            2,1: white to move, pn 132 dn 24603, work 410.0K, 1 running | job running
+          2,3: black to move, pn 670 dn 21960, work 2.1M, 2 running | 35 moves: 33 settled, 2 open
+            4,3: white to move, pn 134 dn 21965, work 490.1K, 1 running | job running
+            2,2: white to move, pn 536 dn 21960, work 320.0K, 1 running | job running
+          4,3: black to move, pn 1348 dn 3536, work 1.8M, 5 running | 35 moves: 30 settled, 5 open
+            3,3: white to move, pn 46 dn 224626, work 300.0K, 1 running | job running
+            4,4: white to move, pn 440 dn 4399, work 223.0K, 1 running | job running
+            3,4: white to move, pn 322 dn 3536, work 187.5K, 1 running | job running
+            3,2: white to move, pn 111 dn 6742, work 186.9K, 1 running | job running
+            2,3: white to move, pn 429 dn 5975, work 146.7K, 1 running | job running
+    79610534 nodes in 3210 jobs (294293 per second), tree 9141 nodes, 2940 open leaves, 31 jobs running [271s]
+      root: black to move, pn 383 dn 144352, work 82.7M, 31 running | 7 moves: 5 settled, 2 open
+        2,2: white to move, pn 22 dn 250098, work 34.3M | 21 moves: 1 settled, 20 open
+          2,3: black to move, pn 1476 dn 18129, work 9.0M | 35 moves: 29 settled, 6 open
+            4,3: white to move, pn 24 dn 65830, work 967.6K
+            1,3: white to move, pn 263 dn 30207, work 946.5K
+            3,3: white to move, pn 566 dn 22232, work 918.4K
+            4,4: white to move, pn 22 dn 238423, work 888.7K
+            1,1: white to move, pn 141 dn 110603, work 808.7K
+          1,2: black to move, pn 5472 dn 11543, work 7.9M | 35 moves: 22 settled, 13 open
+            2,0: white to move, pn 158 dn 18729, work 539.2K
+            1,3: white to move, pn 604 dn 11708, work 533.7K
+            3,4: white to move, pn 272 dn 23265, work 518.0K
+            0,0: white to move, pn 114 dn 25127, work 496.8K
+            3,1: white to move, pn 255 dn 17399, work 486.7K
+          3,3: black to move, pn 22 dn 201853, work 7.5M | 20 moves: 19 settled, 1 open
+            4,4: white to move, pn 22 dn 201853, work 1.2M | 19 moves: 0 settled, 19 open
+              2,3: black to move, pn 22 dn 189963, work 100.0K | 33 moves: 32 settled, 1 open
+              0,2: black to move, pn 1593 dn 584, work 20.0K | 33 moves: 1 settled, 32 open
+              1,2: black to move, pn 1013 dn 1266, work 11.1K | 33 moves: 16 settled, 17 open
+              pass: black to move, pn 1283 dn 532, work 0 | 19 moves: 1 settled, 18 open
+              5,5: black to move, pn 1201 dn 511, work 0 | 18 moves: 1 settled, 17 open
+          4,4: black to move, pn 7319 dn 8352, work 4.6M | 20 moves: 9 settled, 11 open
+            0,4: white to move, pn 171 dn 10339, work 440.3K
+            1,4: white to move, pn 412 dn 8647, work 420.0K
+            0,3: white to move, pn 520 dn 8352, work 378.1K
+            2,5: white to move, pn 627 dn 9833, work 355.5K
+            2,3: white to move, pn 872 dn 11668, work 355.4K
+          3,4: black to move, pn 7874 dn 3254, work 1.0M | 35 moves: 6 settled, 29 open
+            1,5: white to move, pn 135 dn 3989, work 80.8K
+            5,4: white to move, pn 453 dn 3531, work 58.0K
+            0,4: white to move, pn 261 dn 4069, work 57.3K
+            4,0: white to move, pn 147 dn 3542, work 52.5K
+            4,3: white to move, pn 655 dn 3925, work 44.3K
+        1,2: white to move, pn 361 dn 144352, work 29.9M, 31 running | 36 moves: 1 settled, 35 open
+          3,2: black to move, pn 721 dn 9330, work 7.8M, 4 running | 35 moves: 31 settled, 4 open
+            2,4: white to move, pn 56 dn 41484, work 929.6K, 1 running | job running
+            4,3: white to move, pn 93 dn 66271, work 840.0K, 1 running | job running
+            4,1: white to move, pn 157 dn 23205, work 795.6K, 1 running | job running
+            3,4: white to move, pn 415 dn 9330, work 625.2K, 1 running | job running
+          4,3: black to move, pn 990 dn 9568, work 5.3M, 16 running | 35 moves: 30 settled, 5 open
+            3,3: white to move, pn 67 dn 415227, work 2.3M, 12 running | 34 moves: 0 settled, 34 open
+              pass: black to move, pn 737 dn 120, work 520.0K, 5 running | 34 moves: 1 settled, 33 open
+              3,4: black to move, pn 333 dn 2164, work 211.8K, 2 running | 33 moves: 31 settled, 2 open
+              5,1: black to move, pn 469 dn 32, work 200.0K, 2 running | 33 moves: 1 settled, 32 open
+              3,2: black to move, pn 67 dn 407675, work 160.0K, 1 running | 33 moves: 32 settled, 1 open
+              3,5: black to move, pn 497 dn 32, work 110.0K, 1 running | 33 moves: 1 settled, 32 open
+            4,4: white to move, pn 76 dn 38405, work 723.0K, 1 running | job running
+            3,4: white to move, pn 75 dn 40054, work 587.5K, 1 running | job running
+            3,2: white to move, pn 204 dn 23069, work 586.9K, 1 running | job running
+            2,3: white to move, pn 568 dn 9568, work 346.7K, 1 running | job running
+          3,3: black to move, pn 552 dn 10693, work 3.6M, 2 running | 35 moves: 33 settled, 2 open
+            3,1: white to move, pn 49 dn 40115, work 1.0M, 1 running | job running
+            4,4: white to move, pn 503 dn 10693, work 622.8K, 1 running | job running
+          2,2: black to move, pn 533 dn 43980, work 3.3M, 2 running | 35 moves: 33 settled, 2 open
+            2,3: white to move, pn 448 dn 43980, work 1.0M, 1 running | job running
+            2,1: white to move, pn 85 dn 62875, work 910.0K, 1 running | job running
+          4,4: black to move, pn 894 dn 6126, work 3.1M, 5 running | 35 moves: 30 settled, 5 open
+            2,3: white to move, pn 52 dn 43355, work 793.5K, 1 running | job running
+            3,2: white to move, pn 48 dn 39794, work 675.7K, 1 running | job running
+            3,1: white to move, pn 47 dn 36285, work 510.0K, 1 running | job running
+            4,2: white to move, pn 118 dn 19593, work 438.2K, 1 running | job running
+            3,3: white to move, pn 629 dn 6126, work 310.0K, 1 running | job running
+    87387782 nodes in 3639 jobs (301498 per second), tree 14350 nodes, 0 open leaves, 0 jobs running [290s]
+      root: black to move, proven, work 87.4M | 7 moves: 7 settled, 0 open
+
+white as prover: PROVEN, it wins
+  nodes expanded      87387782  (301498 per second, 289.8s)
+  children generated  1998503909, of which 6323 repeated the line; 819935 symmetric twins dropped
+  Benson pruning      1640985 moves skipped, 548490 children cleaned
+  adjudicated         307995041 of 1819654634 positions asked (16.93%)
+  final results       2214586 proofs, 493667 disproofs searched; 5551 disproofs held only on the line
+  table               69853371 entries used; replaced 2351 unresolved, 0 final
+  deepest line        58
+  job tree            3639 jobs of at most 100000 nodes on 32 threads, 437 nodes expanded
