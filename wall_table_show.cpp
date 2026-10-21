@@ -291,6 +291,7 @@ int main(int argc, char **argv) {
     }
     if (!path) { fprintf(stderr, "need -r FILE\n"); return 2; }
     if (!t.load(path)) return 1;
+    t.unpack(); // the dense table and its index, for walking every state
     printf("loaded %s: %dx%d, %llu white-to-move states\n\n", path, RM, RN, t.nStates);
     auto name = [&](int lvl) { return lvl - T::C; }; // exact tables: level = margin + C
 

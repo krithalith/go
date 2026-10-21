@@ -60,22 +60,21 @@ struct WallBound {
     };
     std::vector<Placement> places;
 
-    // Solve the table (seconds for regions up to 3x6) or read it from a wall_table -d dump.
+    // Read the table from a wall_table -d dump, or solve it here (small tables, tests).
     bool init(const char *file = nullptr, bool verbose = true) {
         tbl.verbose = false;
         auto t0   = std::chrono::steady_clock::now();
         auto secs = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
         if (file) {
-            if (verbose) printf("  wall table %dx%d: building the index ...\n", TM, TN);
-            tbl.buildIndex();
-            if (verbose) printf("  wall table %dx%d: index done [%.1fs], reading %s ...\n", TM, TN, secs(), file);
+            if (verbose) printf("  wall table %dx%d: reading %s ...\n", TM, TN, file);
             if (!tbl.load(file)) return false;
         } else {
             if (verbose) printf("  wall table %dx%d: solving ...\n", TM, TN);
             tbl.solve(true, true);
+            tbl.usePacked();
         }
-        if (verbose) printf("  wall table %dx%d: ready [%.1fs]\n", TM, TN, secs());
-        if (tbl.thresholds.size() != (size_t)(Tbl::MAXMARGIN + Tbl::C)) {
+        if (verbose) printf("  wall table %dx%d: ready, %.1f MB [%.1fs]\n", TM, TN, tbl.packedBytes() / 1e6, secs());
+        if (tbl.thresholds.size() != (size_t)(Tbl::MAXMARGIN - Tbl::MINMARGIN)) {
             fprintf(stderr, "WallBound: the table must hold exact margins\n");
             return false;
         }
@@ -102,8 +101,8 @@ struct WallBound {
             add("left", TM - N, [](int r, int c) { return c * N + (N - 1 - r); });
         }
         if (verbose)
-            printf("  wall table %dx%d (%dx%d region%s): %llu states, %zu placements on the %dx%d board\n", TM, TN, TM - 2, TN,
-                   !places.empty() && places[0].extra ? ", overhanging" : "", tbl.nStates, places.size(), M, N);
+            printf("  wall table %dx%d (%dx%d region%s): %llu boards above the bottom, %zu placements on the %dx%d board\n", TM, TN,
+                   TM - 2, TN, !places.empty() && places[0].extra ? ", overhanging" : "", tbl.nAlive, places.size(), M, N);
         return !places.empty();
     }
 
@@ -130,7 +129,7 @@ struct WallBound {
                 if (km >> t & 1) ko = t;
             }
             int lvl = s.player == colour ? tbl.blackToMove(tb, twf, ko) : tbl.W(tb, twf, ko);
-            int m   = lvl - Tbl::C + p.extra;
+            int m   = lvl + Tbl::MINMARGIN + p.extra;
             if (safe) m += 2 * std::popcount(safe & p.wallArea);
             best = std::max(best, m);
         }

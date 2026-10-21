@@ -1,6 +1,7 @@
 #include "ref_retro_dense.hpp"
 #include "forward_solve.hpp"
 #include "job_solve.hpp"
+#include "contract_bound.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -16,6 +17,8 @@
 //   Benson:  Benson adjudication plus Benson pruning (forward_solve.hpp). Half
 //            of the start positions have stones inside the other side's
 //            Benson area, the case a plain move ban gets wrong.
+//   contract: Benson plus the contract tables (contract_bound.hpp), M-2 rows (at least 1) in tier 0,
+//            and on a non-square board also the cut across the columns, N-2 columns in tier 0.
 // ---------------------------------------------------------------------------
 
 static int g_pass = 0, g_fail = 0;
@@ -58,18 +61,29 @@ static void run(int positions) {
         starts.push_back(St{b, w, -1, 1 + (int)(mix64(seed++) & 1)});
     }
 
+    static ContractBound<M, N, std::max(1, M - 2), K> cb;
+    static ContractBound<M, N, std::max(1, N - 2), K, true> cbCols; // non-square: also the other cut
+    cb.init(nullptr, false);
+    if (M != N) cbCols.init(nullptr, false);
+
     // mode: 0 plain, 1 Benson (one df-pn search); 2 / 3 the same on the job tree, 1 thread;
-    // 4 / 5 on the job tree, 2 threads. Tiny jobs, so the tree is used.
-    for (int mode = 0; mode < 6; mode++) {
+    // 4 / 5 on the job tree, 2 threads. Tiny jobs, so the tree is used. 6: contract (one search).
+    for (int mode = 0; mode < 7; mode++) {
         F f;
         f.verbose = false;
         f.resizeTable(20);
         f.nodeLimit = 2000000;
         f.verify    = truth;
-        if (mode & 1) {
+        if (mode & 1 || mode == 6) {
             f.bensonPrune = true;
             f.adjudicate  = [](const St &, auto ab, auto aw) { return BT::template decide<K>(ab, aw); };
         }
+        if (mode == 6)
+            f.adjudicate = [](const St &s, auto ab, auto aw) {
+                int a = BT::template decide<K>(ab, aw);
+                if (!a && M != N) a = cbCols.decide(s);
+                return a ? a : cb.decide(s);
+            };
         u64 wrong = 0, stopped = 0, checked = 0, violations = 0, cleaned = 0, banned = 0;
         for (const St &s : starts)
             for (int p = 1; p <= 2; p++) {
@@ -88,7 +102,7 @@ static void run(int positions) {
             }
         char what[220];
         static const char *names[] = {"plain", "Benson", "plain, job tree", "Benson, job tree", "plain, job tree x2",
-                                      "Benson, job tree x2"};
+                                      "Benson, job tree x2", "Benson + contract"};
         snprintf(what, sizeof what, "%s: %zu positions (%d with stones in an area) x 2 provers, %llu wrong, "
                  "%llu stopped; %llu checks, %llu bad; %llu banned, %llu cleaned",
                  names[mode], starts.size(), inside, wrong, stopped, checked, violations, banned, cleaned);

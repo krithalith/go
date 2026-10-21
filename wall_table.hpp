@@ -50,13 +50,16 @@
 #include <utility>
 #endif
 
-template <int M_, int N_, int BITS_ = 6>
+template <int M_, int N_, int BITS_ = 6, int CT_ = -1, int TIER_ = 0>
 struct WallTable {
     using u64 = unsigned long long;
     using u32 = uint32_t;
     using u8  = uint8_t;
     static constexpr int M = M_, N = N_, C = M * N, RC = (M - 2) * N;
     static_assert(M >= 3 && N >= 3 && C <= 64 && RC <= 30, "WallTable: board must fit 64 bits, region 30");
+    // Contract stone (see the top of the file): column CT (-1: none), tier 0 or 2.
+    static constexpr int CT = CT_, TIER = TIER_;
+    static_assert(CT < N && (CT < 0 || TIER == 0 || TIER == 2), "WallTable: contract column / tier");
 
     static constexpr u64 FULL = C == 64 ? ~0ULL : ((1ULL << C) - 1);
     static constexpr u64 colMask(int col) {
@@ -68,7 +71,44 @@ struct WallTable {
     static constexpr u64 NOT_RIGHT = FULL & ~colMask(N - 1);
     static constexpr u64 REGION    = (1ULL << RC) - 1;
     static constexpr u64 ROWBITS   = (1ULL << N) - 1;
-    static constexpr u64 WALL = (ROWBITS << ((M - 2) * N)) | ((ROWBITS & ~1ULL & ~(1ULL << (N - 1))) << ((M - 1) * N));
+    // The contract stone c (tier 0: on the region's last row; tier 2: in the wall row) and, for tier
+    // 2, its liberty L under it in the wall's second row.
+    static constexpr u64 CBIT = CT < 0 ? 0 : 1ULL << ((TIER == 0 ? M - 3 : M - 2) * N + CT);
+    static constexpr u64 LBIT = CT >= 0 && TIER == 2 ? 1ULL << ((M - 1) * N + CT) : 0;
+    static constexpr u64 WALL = ((ROWBITS << ((M - 2) * N)) | ((ROWBITS & ~1ULL & ~(1ULL << (N - 1))) << ((M - 1) * N))) &
+                                ~CBIT & ~LBIT;
+    static constexpr u64 BWALL  = TIER == 2 ? CBIT : 0;       // black outside the region (tier 2: c)
+    static constexpr u64 CFIX   = TIER == 0 ? CBIT : 0;       // black on a region cell, always (tier 0: c)
+    static constexpr bool MIRROR = CT < 0 || 2 * CT == N - 1; // left-right symmetry kept?
+    // Margin = black area - white area over the whole table board; the cells outside the region never
+    // change (the wall row shuts them off from the region), so it is the region's margin plus OUTSIDE:
+    // wall stones -1, c in the wall +1, and each empty area outside (the eyes, L) by the colours next
+    // to it (tier 2: an eye next to L is with L next to c, so neither side's).
+    static constexpr int outsideScore() {
+        const u64 out = FULL & ~REGION, empty = out & ~WALL & ~BWALL;
+        int sc = __builtin_popcountll(BWALL) - __builtin_popcountll(WALL);
+        auto near = [](u64 s) { // neighbours, without the board-edge helpers (not constexpr yet)
+            u64 m = 0;
+            for (int i = 0; i < C; i++)
+                if (s >> i & 1) {
+                    int r = i / N, c = i % N;
+                    if (r > 0) m |= 1ULL << (i - N);
+                    if (r < M - 1) m |= 1ULL << (i + N);
+                    if (c > 0) m |= 1ULL << (i - 1);
+                    if (c < N - 1) m |= 1ULL << (i + 1);
+                }
+            return m;
+        };
+        for (u64 left = empty; left;) {
+            u64 area = left & -left, prev = 0;
+            while (area != prev) prev = area, area |= near(area) & empty;
+            left &= ~area;
+            const bool nw = near(area) & WALL, nb = near(area) & BWALL;
+            sc += (nb && !nw ? 1 : nw && !nb ? -1 : 0) * __builtin_popcountll(area);
+        }
+        return sc;
+    }
+    static constexpr int OUTSIDE = outsideScore();
 
     // -------------------------------
     //             GAME
@@ -127,7 +167,7 @@ struct WallTable {
     template <class F>
     static void stoneUnmoves(u64 qs, u64 ps, int ko, F &&f) {
         u64 e = FULL & ~(qs | ps);
-        for (u64 xs = qs & REGION; xs; xs &= xs - 1) {
+        for (u64 xs = qs & REGION & ~CFIX; xs; xs &= xs - 1) { // (c is never taken back)
             u64 x = xs & -xs, nx = nbr(x);
             u64 regs[4];
             int nr = 0;
@@ -175,8 +215,10 @@ struct WallTable {
         return tbl[s & 255] | tbl[256 + ((s >> 8) & 255)] | tbl[512 + ((s >> 16) & 255)] | tbl[768 + (s >> 24)];
     }
     static int flipCell(int c) { return (c / N) * N + (N - 1 - c % N); }
+    static bool selfMirror(u32 b) { return MIRROR && flip(b) == b; }
     // Canonical form of (b, w, ko), region masks. Returns true if the board is its own mirror.
     static bool canon(u32 &b, u32 &w, int &ko) {
+        if (!MIRROR) return false;
         u32 fb = flip(b);
         if (fb < b) { b = fb, w = flip(w); if (ko >= 0) ko = flipCell(ko); return false; }
         if (fb > b) return false;
@@ -224,11 +266,11 @@ struct WallTable {
     u64 nBoards = 0, nKo = 0, nStates = 0;
     bool verbose = true;
 
-    static bool canonBlack(u32 b) { return flip(b) >= b; }
+    static bool canonBlack(u32 b) { return (b & CFIX) == CFIX && (!MIRROR || flip(b) >= b); }
     // White-to-move ko points of a board, one per symmetry class.
     static u32 koPointsWhite(u32 b, u32 w, bool sym) {
         u64 wf = (u64)w | WALL;
-        u32 km = (u32)koMask(b, FULL & ~((u64)b | wf));
+        u32 km = (u32)koMask((u64)b | BWALL, FULL & ~((u64)b | BWALL | wf));
         if (sym)
             for (u32 t = km; t; t &= t - 1) {
                 int c = __builtin_ctz(t);
@@ -249,29 +291,45 @@ struct WallTable {
         return nBoards + tierBase[j] + tier[j].rank(p);
     }
 
-    // All canonical boards, in parallel over black masks: f(b, w, boardIndex, sym).
+    // The canonical boards of black mask b, in slot order: f(b, w, boardIndex, sym).
+    template <class F>
+    void walkMask(u32 b, F &&f) const {
+        if (!canonBlack(b)) return;
+        bool bSym = selfMirror(b);
+        u32 comp  = (u32)REGION & ~b;
+        u64 base = offset[b], cnt = 1ULL << __builtin_popcount(comp), bi = boards.rank(base);
+        for (u64 s = 0; s < cnt; s++) {
+            if (!boards.get(base + s)) continue;
+            u32 w = _pdep_u32((u32)s, comp);
+            f(b, w, bi, bSym && flip(w) == w);
+            bi++;
+        }
+    }
+    // All canonical boards, in parallel over black masks.
     template <class F>
     void walk(F &&f) const {
-        const long long nb = 1LL << RC;
 #pragma omp parallel for schedule(dynamic, 64)
-        for (long long bl = 0; bl < nb; bl++) {
-            u32 b = (u32)bl;
-            if (!canonBlack(b)) continue;
-            bool bSym = flip(b) == b;
-            u32 comp  = (u32)REGION & ~b;
-            u64 base = offset[b], cnt = 1ULL << __builtin_popcount(comp), bi = boards.rank(base);
-            for (u64 s = 0; s < cnt; s++) {
-                if (!boards.get(base + s)) continue;
-                u32 w = _pdep_u32((u32)s, comp);
-                f(b, w, bi, bSym && flip(w) == w);
-                bi++;
-            }
+        for (long long bl = 0; bl < (1LL << RC); bl++) walkMask((u32)bl, f);
+    }
+    // The same inside a parallel region (this thread's share of the masks).
+    template <class F>
+    void walkSlice(F &&f) const {
+#pragma omp for schedule(dynamic, 64) nowait
+        for (long long bl = 0; bl < (1LL << RC); bl++) walkMask((u32)bl, f);
+    }
+    // The same with a counter per mask: f(b, w, boardIndex, sym, n) counts in n, kept in cnt[b].
+    template <class F>
+    void walkMasks(F &&f, std::vector<u64> &cnt) const {
+#pragma omp parallel for schedule(dynamic, 64)
+        for (long long bl = 0; bl < (1LL << RC); bl++) {
+            u64 n = 0;
+            walkMask((u32)bl, [&](u32 b, u32 w, u64 bi, bool sym) { f(b, w, bi, sym, n); });
+            cnt[bl] = n;
         }
     }
 
-    void buildIndex() {
-        auto t0   = std::chrono::steady_clock::now();
-        auto secs = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
+    // Slot of a canonical board: offset[b] + pext(w, the points without black stones).
+    u64 buildOffsets() {
         const long long nb = 1LL << RC;
         offset.assign((size_t)nb + 1, 0);
         u64 slots = 0;
@@ -279,19 +337,25 @@ struct WallTable {
             offset[b] = slots;
             if (canonBlack((u32)b)) slots += 1ULL << __builtin_popcount((u32)REGION & ~(u32)b);
         }
-        offset[nb] = slots;
+        return offset[nb] = slots;
+    }
+    void buildIndex() {
+        auto t0   = std::chrono::steady_clock::now();
+        auto secs = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
+        const long long nb = 1LL << RC;
+        const u64 slots    = buildOffsets();
         boards.resize(slots);
 #pragma omp parallel for schedule(dynamic, 64)
         for (long long bl = 0; bl < nb; bl++) {
             u32 b = (u32)bl;
             if (!canonBlack(b)) continue;
-            bool bSym = flip(b) == b;
+            bool bSym = selfMirror(b);
             u32 comp  = (u32)REGION & ~b;
             u64 cnt   = 1ULL << __builtin_popcount(comp);
             for (u64 s = 0; s < cnt; s++) {
                 u32 w = _pdep_u32((u32)s, comp);
                 if (bSym && flip(w) < w) continue;
-                if (legal(b, (u64)w | WALL)) boards.setAtomic(offset[b] + s);
+                if (legal((u64)b | BWALL, (u64)w | WALL)) boards.setAtomic(offset[b] + s);
             }
         }
         boards.build();
@@ -319,7 +383,7 @@ struct WallTable {
             for (long long bl = 0; bl < nbm; bl++) {
                 u32 b = (u32)bl;
                 if (!canonBlack(b)) continue;
-                bool bSym = flip(b) == b;
+                bool bSym = selfMirror(b);
                 u32 comp  = (u32)REGION & ~b;
                 u64 base = offset[b], cnt = 1ULL << __builtin_popcount(comp), bi = boards.rank(base);
                 for (u64 s = 0; s < cnt; s++) {
@@ -385,12 +449,14 @@ struct WallTable {
     }
     std::vector<u64> dirty;
 
-    // Default: a threshold between every two possible margins, level = margin + C. The margin
-    // lies between -C (white owns everything) and MAXMARGIN (black owns the whole region).
-    static constexpr int MAXMARGIN = 2 * RC - C;
+    // Default: a threshold between every two possible margins, level = margin - MINMARGIN. The
+    // margin lies between MINMARGIN (white owns the region) and MAXMARGIN (black owns it); without a
+    // contract stone that is -C to 2 RC - C. The region's own margin is level - RC (regionMargin).
+    static constexpr int MINMARGIN = OUTSIDE - RC, MAXMARGIN = OUTSIDE + RC;
+    static constexpr int regionMargin(int lvl) { return lvl - RC; }
     void setExactThresholds() {
         thresholds.clear();
-        for (int m = -C; m < MAXMARGIN; m++) thresholds.push_back(m + 0.5f);
+        for (int m = MINMARGIN; m < MAXMARGIN; m++) thresholds.push_back(m + 0.5f);
     }
     int level(int marginValue) const {
         int v = 0;
@@ -401,15 +467,17 @@ struct WallTable {
     bool exceeds(int lvl, float komi) const {
         for (int j = 0; j < (int)thresholds.size(); j++)
             if (thresholds[j] == komi) return lvl > j;
-        if (thresholds.size() == (size_t)(MAXMARGIN + C)) { // exact table: outside the range of margins
+        if (thresholds.size() == (size_t)(MAXMARGIN - MINMARGIN)) { // exact table: outside the range of margins
             if (komi > MAXMARGIN) return false;
-            if (komi < -C) return true;
+            if (komi < MINMARGIN) return true;
         }
         fprintf(stderr, "WallTable: komi %.1f is not a threshold of this table\n", komi);
         std::abort();
     }
 
-    int W(u64 b, u64 wf, int ko) const { return get(index((u32)b, (u32)(wf & REGION), ko)); }
+    int W(u64 b, u64 wf, int ko) const {
+        return packed ? packedGet((u32)(b & REGION), (u32)(wf & REGION), ko) : get(index((u32)(b & REGION), (u32)(wf & REGION), ko));
+    }
     // Black to move: max over black's moves; stops once the value reaches `cut`.
     int evalB(u64 b, u64 wf, int ko, int cut, u64 &nLook) const {
         nLook++;
@@ -428,12 +496,21 @@ struct WallTable {
         return evalB(b, wf, ko, top + 1, n);
     }
     // White to move: min over white's moves. rising: stop as soon as the result cannot exceed cur.
+    // Contract tables: white is ko master. Under a ko white may play in the other strip of the cut
+    // (a ko threat, which black answers there) and come back to the same position without the ko,
+    // so a ko state is worth exactly the same board without it.
     int evalW(u64 b, u64 wf, int ko, int cur, bool rising, u64 &nLook) const {
+        if (CT >= 0 && ko >= 0) {
+            nLook++;
+            const int x = W(b, wf, -1);
+            return rising ? std::max(x, cur) : std::min(x, cur);
+        }
         int v = evalB(b, wf, -1, top + 1, nLook); // pass
         if (ko < 0) v = std::max(v, level(margin(b, wf)));
         if (rising ? v <= cur : v == 0) return rising ? cur : 0;
         stoneMoves(wf, b, ko, [&](u64 w2, u64 b2, int ko2) {
-            v = std::min(v, evalB(b2, w2, ko2, v, nLook));
+            if ((b2 & CFIX) != CFIX) v = 0; // white captured the contract stone (tier 0): the bottom
+            else v = std::min(v, evalB(b2, w2, ko2, v, nLook));
             return rising ? v > cur : v > 0;
         });
         return rising ? std::max(v, cur) : std::min(v, cur);
@@ -453,6 +530,8 @@ struct WallTable {
             fromBlackState(b, wf, -1);
             for (u64 k = koMask(wf, FULL & ~(b | wf)); k; k &= k - 1) fromBlackState(b, wf, __builtin_ctzll(k));
         }
+        if (CT >= 0 && ko < 0) // contract tables: the same board under a ko reads it (evalW)
+            for (u64 k = koMask(b, FULL & ~(b | wf)); k; k &= k - 1) mark(b, wf, __builtin_ctzll(k));
     }
 
     struct SolveStats {
@@ -462,12 +541,7 @@ struct WallTable {
     };
     // rising = true: the lower table (from the bottom level up). false: the upper table.
     // useDirty = false: plain sweeps over all states until nothing changes (for comparison).
-    // resume: keep the loaded values (an unfinished table from a checkpoint) and go on from there;
-    // every state is evaluated again once. Any snapshot of a rising solve is a valid start.
-    // checkpointPath / checkpointEvery: dump the values after every so many sweeps.
-    const char *checkpointPath = nullptr;
-    int checkpointEvery        = 0;
-    SolveStats solve(bool rising = true, bool useDirty = true, bool resume = false) {
+    SolveStats solve(bool rising = true, bool useDirty = true) {
         if (thresholds.empty()) setExactThresholds();
         top = (int)thresholds.size();
         if (top > (int)VMASK) { fprintf(stderr, "WallTable: %d thresholds do not fit %d bits\n", top, BITS); std::abort(); }
@@ -479,7 +553,7 @@ struct WallTable {
         auto secs = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
         u64 init = 0;
         for (int j = 0; j < PER; j++) init |= (u64)(rising ? 0 : top) << (BITS * j);
-        if (!resume) val.assign(nStates / PER + 1, init);
+        val.assign(nStates / PER + 1, init);
         dirty.assign(nStates / 64 + 1, ~0ULL);
         SolveStats st;
         while (true) {
@@ -492,7 +566,7 @@ struct WallTable {
             for (long long bl = 0; bl < nb; bl++) {
                 u32 b = (u32)bl;
                 if (!canonBlack(b)) continue;
-                bool bSym = flip(b) == b;
+                bool bSym = selfMirror(b);
                 u32 comp  = (u32)REGION & ~b;
                 u64 base = offset[b], cnt = 1ULL << __builtin_popcount(comp), bi = boards.rank(base);
                 for (u64 s = 0; s < cnt; s++) {
@@ -506,13 +580,14 @@ struct WallTable {
                             __atomic_fetch_and(&dirty[idx >> 6], ~bit, __ATOMIC_RELAXED);
                         }
                         ev++;
-                        int cur = get(idx), v = evalW(b, wf, ko, cur, rising, lk);
+                        const u64 bf = (u64)b | BWALL;
+                        int cur = get(idx), v = evalW(bf, wf, ko, cur, rising, lk);
                         if (v == cur) return;
                         put(idx, v);
                         ch++;
                         if (useDirty)
-                            predecessors(b, wf, ko, [&](u64 sb, u64 sw, int sko) {
-                                u64 i = index((u32)sb, (u32)(sw & REGION), sko);
+                            predecessors(bf, wf, ko, [&](u64 sb, u64 sw, int sko) {
+                                u64 i = index((u32)(sb & REGION), (u32)(sw & REGION), sko);
                                 __atomic_fetch_or(&dirty[i >> 6], 1ULL << (i & 63), __ATOMIC_RELAXED);
                                 mk++;
                             });
@@ -539,11 +614,8 @@ struct WallTable {
                 printf("  sweep %d: %llu evaluated (%.2f%%), %llu changed, %llu marks, %.1f lookups per evaluation [%.1fs]\n",
                        st.sweeps, ev, 100.0 * ev / nStates, ch, mk, ev ? (double)lk / ev : 0.0, secs());
             if (useDirty ? ev == 0 : ch == 0) break;
-            if (checkpointPath && checkpointEvery > 0 && st.sweeps % checkpointEvery == 0) {
-                bool ok = dump(checkpointPath);
-                if (verbose) printf("  checkpoint %s %s [%.1fs]\n", checkpointPath, ok ? "written" : "FAILED", secs());
-            }
         }
+        dirty.clear(), dirty.shrink_to_fit();
         st.seconds = secs();
         if (verbose)
             printf("  %s table done: %d sweeps, %llu evaluations (%.2f per state), %llu changes, %llu lookups [%.1fs]\n",
@@ -586,7 +658,7 @@ struct WallTable {
     u64 passUnassigned = 0; // must end up 0
     void solveLifeDepth(bool useDirty = true, int examplesPerRound = 12, bool passDepth = false) {
         if (!nStates) buildIndex();
-        thresholds.assign(1, -C + 0.5f);
+        thresholds.assign(1, MINMARGIN + 0.5f);
         if (passDepth) thresholds.push_back(PASS_TAG);
         top = 1;
         if (verbose)
@@ -617,15 +689,16 @@ struct WallTable {
                 bool sawNew = false;
                 // Alive by an earlier round? (A value of this round counts as not yet, and is noted.)
                 auto aliveW = [&](u64 b, u64 wf, int ko) {
-                    int d = get(index((u32)b, (u32)(wf & REGION), ko));
+                    int d = get(index((u32)(b & REGION), (u32)(wf & REGION), ko));
                     if (d == round) sawNew = true;
                     return d > 0 && d < round;
                 };
                 auto aliveB = [&](u64 b, u64 wf, int ko) { // black to move
+                    if ((b & CFIX) != CFIX) return false; // the contract stone was captured
                     bool alive;
                     if (passDepth) // settled: the pass lives (by the finished table, whatever the round)
-                        alive = get(index((u32)b, (u32)(wf & REGION), -1)) != 0 && (ko >= 0 || margin(b, wf) > -C);
-                    else alive = aliveW(b, wf, -1) && (ko >= 0 || margin(b, wf) > -C);
+                        alive = get(index((u32)(b & REGION), (u32)(wf & REGION), -1)) != 0 && (ko >= 0 || margin(b, wf) > MINMARGIN);
+                    else alive = aliveW(b, wf, -1) && (ko >= 0 || margin(b, wf) > MINMARGIN);
                     if (!alive)
                         stoneMoves(b, wf, ko, [&](u64 b2, u64 w2, int ko2) {
                             alive = aliveW(b2, w2, ko2);
@@ -637,7 +710,7 @@ struct WallTable {
                 for (long long bl = 0; bl < nb; bl++) {
                     u32 b = (u32)bl;
                     if (!canonBlack(b)) continue;
-                    bool bSym = flip(b) == b;
+                    bool bSym = selfMirror(b);
                     u32 comp  = (u32)REGION & ~b;
                     u64 base = offset[b], cnt = 1ULL << __builtin_popcount(comp), bi = boards.rank(base);
                     for (u64 s = 0; s < cnt; s++) {
@@ -655,9 +728,10 @@ struct WallTable {
                             sawNew = false;
                             // White's pass, then every white stone: black must stay alive after each.
                             // (Pass depth: only white's stones count.)
-                            bool alive = passDepth || aliveB(b, wf, -1) || (ko < 0 && margin(b, wf) > -C);
+                            const u64 bf = (u64)b | BWALL;
+                            bool alive = passDepth || aliveB(bf, wf, -1) || (ko < 0 && margin(bf, wf) > MINMARGIN);
                             if (alive)
-                                stoneMoves(wf, b, ko, [&](u64 w2, u64 b2, int ko2) {
+                                stoneMoves(wf, bf, ko, [&](u64 w2, u64 b2, int ko2) {
                                     alive = aliveB(b2, w2, ko2);
                                     return alive;
                                 });
@@ -669,8 +743,8 @@ struct WallTable {
                             ch++;
                             if ((int)loc.size() < examplesPerRound) loc.push_back({round, b, w, ko});
                             if (useDirty)
-                                predecessors(b, wf, ko, [&](u64 sb, u64 sw, int sko) {
-                                    u64 i = index((u32)sb, (u32)(sw & REGION), sko);
+                                predecessors(bf, wf, ko, [&](u64 sb, u64 sw, int sko) {
+                                    u64 i = index((u32)(sb & REGION), (u32)(sw & REGION), sko);
                                     __atomic_fetch_or(&dirty[i >> 6], 1ULL << (i & 63), __ATOMIC_RELAXED);
                                 });
                         };
@@ -699,8 +773,8 @@ struct WallTable {
                 printf("  round %d: %llu evaluated (%.2f%%), %llu states come alive [%.1fs]\n", round, ev, 100.0 * ev / nStates, ch,
                        secs());
             if (ch == 0) break;
-            if (checkpointPath && checkpointEvery > 0 && round % checkpointEvery == 0) dump(checkpointPath);
         }
+        dirty.clear(), dirty.shrink_to_fit();
         lifeRounds.pop_back(); // the empty last round
         passUnassigned = 0;
         if (passDepth) {
@@ -735,34 +809,177 @@ struct WallTable {
         return h;
     }
 
-    // Dump: 64-byte header ("WALLTAB1", u32 M, N, bits, thresholds, u64 nBoards, nStates, nKo, 16 bytes
-    // zero), the thresholds as floats, then the packed value words. State order = index().
-    bool dump(const char *path) const {
+    // -------------------------------
+    //         PACKED TABLE
+    // -------------------------------
+    // The form the tables are dumped and used in. Level 0 (the bottom: black dead, or the contract
+    // stone lost) is most states, and is not stored:
+    //   pres:  one bit per 64-slot word: has the word a board above the bottom (rank: presDir);
+    //   words: those words only, slot bits = board above the bottom (rank: wordBase, every 8 words);
+    //   pval:  their levels, in slot order;
+    //   koKey / kval: the ko states above the bottom, sorted by slot << 5 | ko point.
+    // Lookups need only offset[] besides these; no legality index, no dense values.
+    bool packed = false;
+    std::vector<u64> pres, presDir, words, wordBase, pval, koKey, kval;
+    u64 nAlive = 0;
+    static int pget(const std::vector<u64> &v, u64 i) { return (int)(v[i / PER] >> (BITS * (i % PER)) & VMASK); }
+    static void pput(std::vector<u64> &v, u64 i, int x) { // threads write different states of a word
+        __atomic_fetch_or(&v[i / PER], (u64)x << (BITS * (i % PER)), __ATOMIC_RELAXED);
+    }
+    void packedRanks() {
+        presDir.assign(pres.size() + 1, 0);
+        for (size_t i = 0; i < pres.size(); i++) presDir[i + 1] = presDir[i] + __builtin_popcountll(pres[i]);
+        wordBase.assign(words.size() / 8 + 2, 0);
+        u64 c = 0;
+        for (size_t i = 0; i < words.size(); i++) {
+            if (i % 8 == 0) wordBase[i / 8] = c;
+            c += __builtin_popcountll(words[i]);
+        }
+        wordBase[(words.size() + 7) / 8] = c;
+    }
+    int packedGet(u32 b, u32 w, int ko) const {
+        canon(b, w, ko);
+        const u64 slot = offset[b] + _pext_u32(w, (u32)REGION & ~b);
+        if (ko >= 0) {
+            const u64 key = slot << 5 | (u64)ko;
+            auto it       = std::lower_bound(koKey.begin(), koKey.end(), key);
+            return it != koKey.end() && *it == key ? pget(kval, it - koKey.begin()) : 0;
+        }
+        const u64 wi = slot >> 6, pw = pres[wi >> 6], below = (1ULL << (wi & 63)) - 1;
+        if (!(pw >> (wi & 63) & 1)) return 0;
+        const u64 r = presDir[wi >> 6] + __builtin_popcountll(pw & below), wd = words[r];
+        if (!(wd >> (slot & 63) & 1)) return 0;
+        u64 i = wordBase[r / 8] + __builtin_popcountll(wd & ((1ULL << (slot & 63)) - 1));
+        for (u64 k = r & ~7ULL; k < r; k++) i += __builtin_popcountll(words[k]);
+        return pget(pval, i);
+    }
+    // Dense values (after a solve) -> packed. Keeps the dense table.
+    void pack() {
+        const long long nb = 1LL << RC;
+        const u64 nWords   = offset[nb] / 64 + 1;
+        pres.assign(nWords / 64 + 1, 0);
+        // Pass 1: which words have a living board; how many living boards each black mask has.
+        std::vector<u64> alive(nb + 1, 0);
+        walkMasks([&](u32 b, u32 w, u64 bi, bool, u64 &n) {
+            if (!get(bi)) return;
+            const u64 slot = offset[b] + _pext_u32(w, (u32)REGION & ~b);
+            __atomic_fetch_or(&pres[slot >> 12], 1ULL << (slot >> 6 & 63), __ATOMIC_RELAXED);
+            n++;
+        }, alive);
+        u64 run = 0;
+        for (long long b = 0; b <= nb; b++) { u64 x = alive[b]; alive[b] = run, run += x; }
+        nAlive = run;
+        presDir.assign(pres.size() + 1, 0);
+        for (size_t i = 0; i < pres.size(); i++) presDir[i + 1] = presDir[i] + __builtin_popcountll(pres[i]);
+        words.assign(presDir.back(), 0);
+        pval.assign(nAlive / PER + 1, 0);
+        // Pass 2: the word bits and the values, in slot order (masks are in slot order).
+        std::vector<u64> none(nb + 1, 0);
+        walkMasks([&](u32 b, u32 w, u64 bi, bool, u64 &n) {
+            const int v = get(bi);
+            if (!v) return;
+            const u64 slot = offset[b] + _pext_u32(w, (u32)REGION & ~b), wi = slot >> 6;
+            const u64 r = presDir[wi >> 6] + __builtin_popcountll(pres[wi >> 6] & ((1ULL << (wi & 63)) - 1));
+            __atomic_fetch_or(&words[r], 1ULL << (slot & 63), __ATOMIC_RELAXED);
+            pput(pval, alive[b] + n++, v);
+        }, none);
+        packedRanks();
+        // Ko states above the bottom: counted per mask, then written in key order (slot order, then
+        // ko point), so no sorting.
+        std::vector<u64> kos(nb + 1, 0);
+        walkMasks([&](u32 b, u32 w, u64, bool sym, u64 &n) {
+            for (u32 km = koPointsWhite(b, w, sym); km; km &= km - 1) n += get(index(b, w, __builtin_ctz(km))) != 0;
+        }, kos);
+        run = 0;
+        for (long long b = 0; b <= nb; b++) { u64 x = kos[b]; kos[b] = run, run += x; }
+        koKey.assign(run, 0), kval.assign(run / PER + 1, 0);
+        walkMasks([&](u32 b, u32 w, u64, bool sym, u64 &n) {
+            const u64 slot = offset[b] + _pext_u32(w, (u32)REGION & ~b);
+            for (u32 km = koPointsWhite(b, w, sym); km; km &= km - 1) {
+                const int k = __builtin_ctz(km), v = get(index(b, w, k));
+                if (v) koKey[kos[b] + n] = slot << 5 | (u64)k, pput(kval, kos[b] + n, v), n++;
+            }
+        }, none);
+    }
+    // Every state looked up in the packed table, against the dense one: the number that differ.
+    u64 checkPacked() const {
+        std::atomic<u64> bad{0};
+        walk([&](u32 b, u32 w, u64 bi, bool sym) {
+            u64 x = get(bi) != packedGet(b, w, -1);
+            for (u32 km = koPointsWhite(b, w, sym); km; km &= km - 1) {
+                const int k = __builtin_ctz(km);
+                x += get(index(b, w, k)) != packedGet(b, w, k);
+                // the other orientation of the same state
+                u32 fb = flip(b), fw = flip(w);
+                if (MIRROR) x += get(index(b, w, k)) != packedGet(fb, fw, flipCell(k));
+            }
+            if (MIRROR) x += get(bi) != packedGet(flip(b), flip(w), -1);
+            if (x) bad += x;
+        });
+        return bad;
+    }
+    // After a solve in memory: pack, and look up in the packed table from now on (as from a dump).
+    void usePacked() {
+        pack();
+        packed = true;
+        val.clear(), val.shrink_to_fit();
+    }
+    // Packed -> dense values and the full index (for the generator's own uses of a dumped table).
+    void unpack() {
+        if (!nStates || boards.words.empty()) buildIndex();
+        val.assign(nStates / PER + 1, 0);
+        walk([&](u32 b, u32 w, u64 bi, bool sym) {
+            put(bi, packedGet(b, w, -1));
+            for (u32 km = koPointsWhite(b, w, sym); km; km &= km - 1) {
+                const int k = __builtin_ctz(km);
+                put(index(b, w, k), packedGet(b, w, k));
+            }
+        });
+        packed = false;
+    }
+    size_t packedBytes() const {
+        return (pres.size() + presDir.size() + words.size() + wordBase.size() + pval.size() + koKey.size() + kval.size()) * 8 +
+               offset.size() * 8;
+    }
+
+    // Dump (packed): 64-byte header ("WALLPAK1", u32 M, N, bits, thresholds, u64 living boards,
+    // living words, living ko states, the contract tag (0 without a contract stone)), the thresholds
+    // as floats, then pres, words, pval, koKey, kval. The ranks are rebuilt on load.
+    static constexpr u64 CONTRACT_TAG = CT < 0 ? 0 : (u64)(CT + 1) | (u64)(TIER + 1) << 8;
+    struct DumpHeader { char magic[8]; u32 m, n, bits, nt; u64 nAlive, nWords, nKoAlive, tag; };
+    static_assert(sizeof(DumpHeader) == 56);
+    bool dump(const char *path) {
+        if (!packed && pres.empty()) pack();
         FILE *f = fopen(path, "wb");
         if (!f) { perror(path); return false; }
-        struct { char magic[8]; u32 m, n, bits, nt; u64 nb, ns, nk, pad[2]; } h = {
-            {'W', 'A', 'L', 'L', 'T', 'A', 'B', '1'}, (u32)M, (u32)N, (u32)BITS, (u32)thresholds.size(), nBoards, nStates, nKo, {0, 0}};
+        DumpHeader h = {{'W', 'A', 'L', 'L', 'P', 'A', 'K', '1'}, (u32)M, (u32)N, (u32)BITS, (u32)thresholds.size(), nAlive,
+                        words.size(), koKey.size(), CONTRACT_TAG};
+        auto put = [&](const std::vector<u64> &v) { return fwrite(v.data(), 8, v.size(), f) == v.size(); };
         bool ok = fwrite(&h, sizeof h, 1, f) == 1 &&
-                  fwrite(thresholds.data(), sizeof(float), thresholds.size(), f) == thresholds.size() &&
-                  fwrite(val.data(), 8, val.size(), f) == val.size();
+                  fwrite(thresholds.data(), sizeof(float), thresholds.size(), f) == thresholds.size() && put(pres) &&
+                  put(words) && put(pval) && put(koKey) && put(kval);
         if (!ok) perror(path);
         fclose(f);
         return ok;
     }
-    // Build the index and read a dump (instead of solve()).
+    // Read a dump: the packed table, ready for lookups (W); unpack() for the dense one.
     bool load(const char *path) {
-        if (!nStates) buildIndex();
         FILE *f = fopen(path, "rb");
         if (!f) { perror(path); return false; }
-        struct { char magic[8]; u32 m, n, bits, nt; u64 nb, ns, nk, pad[2]; } h;
-        bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "WALLTAB1", 8) && h.m == (u32)M && h.n == (u32)N &&
-                  h.bits == (u32)BITS && h.nb == nBoards && h.ns == nStates && h.nk == nKo && h.nt <= VMASK;
+        DumpHeader h;
+        const u64 slots = buildOffsets();
+        bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "WALLPAK1", 8) && h.m == (u32)M && h.n == (u32)N &&
+                  h.bits == (u32)BITS && h.nt <= VMASK && h.tag == CONTRACT_TAG;
+        auto get = [&](std::vector<u64> &v, u64 n) { v.resize(n); return fread(v.data(), 8, n, f) == n; };
         if (ok) {
-            thresholds.resize(h.nt), val.resize(nStates / PER + 1), top = (int)h.nt;
-            ok = fread(thresholds.data(), sizeof(float), h.nt, f) == h.nt && fread(val.data(), 8, val.size(), f) == val.size();
+            thresholds.resize(h.nt), top = (int)h.nt, nAlive = h.nAlive;
+            ok = fread(thresholds.data(), sizeof(float), h.nt, f) == h.nt && get(pres, (slots / 64 + 1) / 64 + 1) &&
+                 get(words, h.nWords) && get(pval, h.nAlive / PER + 1) && get(koKey, h.nKoAlive) && get(kval, h.nKoAlive / PER + 1);
+            ok = ok && fgetc(f) == EOF;
         }
-        if (!ok) fprintf(stderr, "%s: not a table for this board / bit width, or truncated\n", path);
+        if (!ok) fprintf(stderr, "%s: not a packed table for this board / bit width / contract stone, or truncated\n", path);
         fclose(f);
+        if (ok) packedRanks(), packed = true;
         return ok;
     }
 };
