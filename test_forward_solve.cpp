@@ -63,8 +63,8 @@ static void run(int positions) {
 
     static ContractBound<M, N, std::max(1, M - 2), K> cb;
     static ContractBound<M, N, std::max(1, N - 2), K, true> cbCols; // non-square: also the other cut
-    cb.init(nullptr, false);
-    if (M != N) cbCols.init(nullptr, false);
+    cb.solve();
+    if (M != N) cbCols.solve();
 
     // mode: 0 plain, 1 Benson (one df-pn search); 2 / 3 the same on the job tree, 1 thread;
     // 4 / 5 on the job tree, 2 threads. Tiny jobs, so the tree is used. 6: contract (one search).
