@@ -49,8 +49,17 @@
 #include <omp.h>
 #include <utility>
 #endif
+#ifndef WALLPAINT
+#define WALLPAINT 0
+#endif
 
-template <int M_, int N_, int BITS_ = 6, int CT_ = -1, int TIER_ = 0>
+// PAINT: two pessimistic rules for black at the wall group (the wall and every white stone
+// connected to it), which make the bound provable by copying black's table strategy into the real
+// game (see wall_bound.hpp):
+//   - a black chain that white captures next to the wall group leaves no empty points: they become
+//     white stones of the wall group;
+//   - a black stone next to the wall group that captures a single stone gives white no ko ban.
+template <int M_, int N_, int BITS_ = 6, int CT_ = -1, int TIER_ = 0, int PAINT_ = WALLPAINT>
 struct WallTable {
     using u64 = unsigned long long;
     using u32 = uint32_t;
@@ -59,6 +68,7 @@ struct WallTable {
     static_assert(M >= 3 && N >= 3 && C <= 64 && RC <= 30, "WallTable: board must fit 64 bits, region 30");
     // Contract stone (see the top of the file): column CT (-1: none), tier 0 or 2.
     static constexpr int CT = CT_, TIER = TIER_;
+    static constexpr bool PAINT = PAINT_ != 0;
     static_assert(CT < N && (CT < 0 || TIER == 0 || TIER == 2), "WallTable: contract column / tier");
 
     static constexpr u64 FULL = C == 64 ? ~0ULL : ((1ULL << C) - 1);
@@ -122,6 +132,17 @@ struct WallTable {
         return a;
     }
     static u64 withLiberty(u64 stones, u64 libs) { return fill(stones, nbr(libs)); }
+    // PAINT: the black chains in `dead` next to white's wall group join it (and a ko on them is gone).
+    static void paint(u64 &w, u64 dead, int &ko) {
+        const u64 grp = fill(w, WALL);
+        while (dead) {
+            const u64 y = fill(dead, dead & -dead);
+            dead &= ~y;
+            if (!(nbr(y) & grp)) continue;
+            w |= y;
+            if (ko >= 0 && (y >> ko & 1)) ko = -1;
+        }
+    }
     static bool legal(u64 b, u64 w) {
         u64 e = FULL & ~(b | w);
         return withLiberty(b, e) == b && withLiberty(w, e) == w;
@@ -486,6 +507,7 @@ struct WallTable {
         if (best >= cut) return best;
         stoneMoves(b, wf, ko, [&](u64 b2, u64 w2, int ko2) {
             nLook++;
+            if (PAINT && ko2 >= 0 && (nbr(b2 & ~b) & fill(w2, WALL))) ko2 = -1;
             best = std::max(best, W(b2, w2, ko2));
             return best < cut;
         });
@@ -509,6 +531,7 @@ struct WallTable {
         if (ko < 0) v = std::max(v, level(margin(b, wf)));
         if (rising ? v <= cur : v == 0) return rising ? cur : 0;
         stoneMoves(wf, b, ko, [&](u64 w2, u64 b2, int ko2) {
+            if (PAINT && b2 != b) paint(w2, b & ~b2, ko2);
             if ((b2 & CFIX) != CFIX) v = 0; // white captured the contract stone (tier 0): the bottom
             else v = std::min(v, evalB(b2, w2, ko2, v, nLook));
             return rising ? v > cur : v > 0;
@@ -556,6 +579,9 @@ struct WallTable {
         val.assign(nStates / PER + 1, init);
         dirty.assign(nStates / 64 + 1, ~0ULL);
         SolveStats st;
+        // PAINT: predecessors() does not know painted captures, so when the dirty sweeps run dry a
+        // sweep over every state follows; the solve ends when such a full sweep changes nothing.
+        bool fullSweep = true;
         while (true) {
             u64 ev = 0, ch = 0, mk = 0, lk = 0;
             const long long nb = 1LL << RC;
@@ -613,6 +639,12 @@ struct WallTable {
             if (verbose)
                 printf("  sweep %d: %llu evaluated (%.2f%%), %llu changed, %llu marks, %.1f lookups per evaluation [%.1fs]\n",
                        st.sweeps, ev, 100.0 * ev / nStates, ch, mk, ev ? (double)lk / ev : 0.0, secs());
+            if (PAINT && useDirty) {
+                if (fullSweep && ch == 0) break;
+                fullSweep = ev == 0;
+                if (fullSweep) std::fill(dirty.begin(), dirty.end(), ~0ULL);
+                continue;
+            }
             if (useDirty ? ev == 0 : ch == 0) break;
         }
         dirty.clear(), dirty.shrink_to_fit();
@@ -945,7 +977,7 @@ struct WallTable {
     // Dump (packed): 64-byte header ("WALLPAK1", u32 M, N, bits, thresholds, u64 living boards,
     // living words, living ko states, the contract tag (0 without a contract stone)), the thresholds
     // as floats, then pres, words, pval, koKey, kval. The ranks are rebuilt on load.
-    static constexpr u64 CONTRACT_TAG = CT < 0 ? 0 : (u64)(CT + 1) | (u64)(TIER + 1) << 8;
+    static constexpr u64 CONTRACT_TAG = (CT < 0 ? 0 : (u64)(CT + 1) | (u64)(TIER + 1) << 8) | (u64)PAINT << 16;
     struct DumpHeader { char magic[8]; u32 m, n, bits, nt; u64 nAlive, nWords, nKoAlive, tag; };
     static_assert(sizeof(DumpHeader) == 56);
     bool dump(const char *path) {

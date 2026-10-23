@@ -13,7 +13,9 @@
 //     real margin (region player's area - opponent's area)  >=  table margin
 //
 // (checked exhaustively against full solutions on small boards with
-// wall_validate / wall_table_check; not proven). The table stores the
+// wall_validate / wall_table_check). With PAINTED tables (-DWALLPAINT=1, see
+// wall_table.hpp) the cut-off chains are painted white instead of dropped, and
+// the bound is proven, see PROOF below. The table stores the
 // wall-owner-to-move states; when the region player is to move the value is one
 // ply of maximum over it.
 //
@@ -32,6 +34,41 @@
 // it could at best have an ordinary one, so the bound should hold all the more;
 // the TN points of the row that does not exist are given back:
 //     real margin  >=  table margin + TN
+//
+// PROOF (painted tables). The wall group of a table state: the wall and every
+// white stone connected to it. It is immortal and never shrinks. Write r for
+// the real position and t for a table state, same player to move, and keep
+//   (I1) a region point black in t is black in r; empty in t is empty in r;
+//   (I2) a region point where r and t differ is white in t, in its wall group;
+//   (I3) a ko ban in t on white is also one in r; a ko ban in r on black is
+//        one in t too, or its point is not empty in t.
+// The start: the overlay keeps the region's stones and paints the black chains
+// without a region liberty (they touch the wall: their real liberties are
+// outside), so (I1)-(I3) hold. Black plays the table's strategy:
+//  - Score: each point of r is owned by the same side as in t or a better one
+//    for black (I1, I2: empty areas that are black's in t touch black only and
+//    are the same area in r), and the table counts the outside as white.
+//    So margin(r) >= margin(t), and a pass ends r only when it would end t, or
+//    when black is ahead in r.
+//  - Black's table moves: an empty point of t is empty in r; black's chain has
+//    at least its table liberties; a white chain captured in t is not in the
+//    wall group, so it is the same chain in r with the same liberties. r may
+//    also capture stones on wall-group points (I2 allows it). A table ko ban
+//    on white needs the capturing stone away from the wall group (second
+//    PAINT rule), and then r has the same capture and the same ko.
+//  - White's moves on empty points of t: legal in t (white's chain either has
+//    its real liberties in t or touches the wall group, which is immortal).
+//    t captures at least r's black stones (their table liberties are among the
+//    real ones); a chain captured in t only has a real liberty outside or on a
+//    wall-group point, so it touches the wall group and is painted (first
+//    PAINT rule), which (I2) allows. Ko bans as in (I3).
+//  - White's other moves (outside the region, on a wall-group point of t, a
+//    pass): a white pass in t. Where that pass would end t (white behind, no
+//    ko), black is ahead in r and passes back, to the same t.
+// Termination: the table's least fixpoint gives black a rank that drops with
+// every table move; between table moves the moves of the last kind turn one
+// more point outside the region or on the wall group white each time. So r
+// ends, at a margin at least the table's.
 // ============================================================================
 #include "fast_markov.hpp"
 #include "wall_table.hpp"
@@ -119,8 +156,10 @@ struct WallBound {
                 else if (theirs >> cell & 1) tw |= 1ULL << t;
             }
             unsigned long long twf = tw | Tbl::WALL, e = Tbl::FULL & ~(tb | twf);
-            tb = Tbl::withLiberty(tb, e); // chains that lived off the wall rows are gone
-            e  = Tbl::FULL & ~(tb | twf);
+            const unsigned long long cut = tb & ~Tbl::withLiberty(tb, e); // chains that lived off the wall rows
+            tb &= ~cut;
+            if (Tbl::PAINT) twf |= cut; // painted tables: they become part of the wall (provable)
+            e = Tbl::FULL & ~(tb | twf);
             int ko = -1;
             if (s.ko >= 0 && p.regionOf[s.ko] >= 0) {
                 int t = p.regionOf[s.ko];

@@ -172,12 +172,15 @@ private:
     }
 
     // One table's view of a strip: the region player's stones as black (chains that lived off the
-    // other strip dropped), the opponent's plus the wall as white, the ko if it is still one there.
+    // other strip dropped, or painted white with painted tables), the opponent's plus the wall as
+    // white, the ko if it is still one there.
     template <class T>
     static void view(u64 mine, u64 theirs, const int *in, const St &s, int colour, u64 &b, u64 &w, int &ko) {
         b = mine | T::BWALL, w = theirs | T::WALL;
         u64 e = T::FULL & ~(b | w);
-        b = T::withLiberty(b, e) | T::BWALL;
+        const u64 keep = T::withLiberty(b, e) | T::BWALL;
+        if (T::PAINT) w |= b & ~keep; // painted tables: the cut-off chains join the wall (immortal_painting_lemma.md)
+        b = keep;
         e = T::FULL & ~(b | w);
         ko = -1;
         if (s.ko >= 0 && in[s.ko] >= 0) {

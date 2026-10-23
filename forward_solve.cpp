@@ -251,8 +251,13 @@ int main(int argc, char **argv) {
         fclose(fp);
         if (!got) { printf("  (%s: not a wall table, skipped)\n", file.c_str()); continue; }
         const int tm = (int)h.m, tn = (int)h.n;
-        if (h.tag) { // contract tag: (column + 1) | (tier + 1) << 8
-            auto key = std::make_tuple(tm, tn, (int)(h.tag & 255) - 1, (int)(h.tag >> 8) - 1);
+        if ((int)(h.tag >> 16 & 1) != WALLPAINT) { // painted tables (wall_table.hpp) need a build with the same -DWALLPAINT
+            printf("  (%s: a %s table, this build reads %s ones; skipped)\n", file.c_str(), h.tag >> 16 & 1 ? "painted" : "plain",
+                   WALLPAINT ? "painted" : "plain");
+            continue;
+        }
+        if (h.tag & 0xffff) { // contract tag: (column + 1) | (tier + 1) << 8
+            auto key = std::make_tuple(tm, tn, (int)(h.tag & 255) - 1, (int)(h.tag >> 8 & 255) - 1);
             if (contractFiles.count(key)) { fprintf(stderr, "%s: the same table as %s\n", file.c_str(), contractFiles[key].c_str()); return 1; }
             contractFiles[key] = file;
             continue;
