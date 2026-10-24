@@ -23,17 +23,19 @@
 // alive area that lies in the two wall rows is counted for the opponent by the
 // table but belongs to the region player for good, so it adds 2 to the bound.
 //
-// A table for a TM x TN board (region (TM-2) x TN) fits the sides of an M x N
-// board whose length is TN: bottom and top if TM == M and TN == N, left and
-// right if TM == N and TN == M; all four on a square board.
-//
-// OVERHANGING wall: a table one row deeper (TM == M + 1, or N + 1 for the left
-// and right sides) is placed with only the wall's first row on the board; its
-// second row, with the eyes, hangs off the edge. The region then covers all
-// but one row of the board. The opponent gets an immortal row where in reality
-// it could at best have an ordinary one, so the bound should hold all the more;
-// the TN points of the row that does not exist are given back:
-//     real margin  >=  table margin + TN
+// A table for a TM x TN board (region (TM-2) x TN) fits every side of an M x N
+// board whose length is TN (bottom and top if TN == N, left and right if
+// TN == M), with the region along that side and the wall next to it, as long as
+// the region leaves at least one row of the board outside it: 3 <= TM <= D + 1,
+// D the board's depth from that side (M for bottom and top).
+//   - TM == D: the wall covers the rest of the board exactly.
+//   - TM == D + 1 (OVERHANGING): only the wall's first row is on the board.
+//   - TM < D: more rows lie beyond the wall; they are outside too.
+// In every case (proofs.md, Theorem 1, delta = |frame| - |outside|)
+//     real margin  >=  table margin + (TM - D) * TN
+// i.e. the region's own margin minus every outside point.
+// KM = 1: a ko-master plain table (wall_table -DWALLKOMASTER=1); the same bound holds, but
+// forward_solve uses such tables only in two-strip cuts (split_bound.hpp).
 //
 // PROOF (painted tables). The wall group of a table state: the wall and every
 // white stone connected to it. It is immortal and never shrinks. Write r for
@@ -79,9 +81,9 @@
 #include <cstdio>
 #include <vector>
 
-template <int TM, int TN, int M, int N, float Komi>
+template <int TM, int TN, int M, int N, float Komi, int KM = 0>
 struct WallBound {
-    using Tbl  = WallTable<TM, TN>;
+    using Tbl  = WallTable<TM, TN, 6, -1, 0, WALLPAINT, KM>;
     using Fast = FastMarkov<M, N, Komi>;
     using St   = typename Fast::St;
     using Mask = typename Fast::Mask;
@@ -92,7 +94,7 @@ struct WallBound {
         int cellOf[Tbl::RC]; // table region cell -> board cell
         int regionOf[C];     // board cell -> table region cell, -1 in the wall rows
         Mask wallArea = 0;   // board cells under the wall
-        int extra = 0;       // points of wall rows that are off the board
+        int extra = 0;       // (TM - D) * TN: frame points minus outside points
         const char *name = "";
     };
     std::vector<Placement> places;
@@ -129,17 +131,22 @@ struct WallBound {
                 if (p.regionOf[i] < 0) p.wallArea |= (Mask)1 << i;
             places.push_back(p);
         };
-        if ((TM == M || TM == M + 1) && TN == N) {
+        if (TM >= 3 && TM <= M + 1 && TN == N) {
             add("bottom", TM - M, [](int r, int c) { return r * N + c; });
             add("top", TM - M, [](int r, int c) { return (M - 1 - r) * N + c; });
         }
-        if ((TM == N || TM == N + 1) && TN == M) {
+        if (TM >= 3 && TM <= N + 1 && TN == M && M != N) {
+            add("right", TM - N, [](int r, int c) { return c * N + r; });
+            add("left", TM - N, [](int r, int c) { return c * N + (N - 1 - r); });
+        }
+        if (M == N && TN == N && TM >= 3 && TM <= N + 1) { // square: the other two sides too
             add("right", TM - N, [](int r, int c) { return c * N + r; });
             add("left", TM - N, [](int r, int c) { return c * N + (N - 1 - r); });
         }
         if (verbose)
-            printf("  wall table %dx%d (%dx%d region%s): %llu boards above the bottom, %zu placements on the %dx%d board\n", TM, TN,
-                   TM - 2, TN, !places.empty() && places[0].extra ? ", overhanging" : "", tbl.nAlive, places.size(), M, N);
+            printf("  wall table %dx%d (%dx%d region%s%s): %llu boards above the bottom, %zu placements on the %dx%d board\n", TM, TN,
+                   TM - 2, TN, !places.empty() && places[0].extra > 0 ? ", overhanging" : !places.empty() && places[0].extra < 0 ? ", rows beyond the wall" : "",
+                   KM ? ", ko master" : "", tbl.nAlive, places.size(), M, N);
         return !places.empty();
     }
 

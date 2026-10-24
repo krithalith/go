@@ -21,7 +21,9 @@
 //
 // Table. Positions are stored modulo the board symmetries: key = canonical
 // board in base 3, ko point, player (keyOf; the base-3 code of every image is
-// kept up to date move by move). An entry holds (pn, dn) of a searched
+// kept up to date move by move). Keys are exact: 64 bits up to 36 points,
+// 128 above (quotiented into the same 16-byte entries, see slot()), so two
+// positions never share an entry. An entry holds (pn, dn) of a searched
 // position; a final one (proof or final disproof) holds the work it took
 // (nodes expanded) instead of INF. A new entry is always stored; a full bucket
 // of four gives up an unresolved entry if it has one, else its cheapest final.
@@ -101,6 +103,25 @@ struct ForwardSolve {
     using u64  = unsigned long long;
     using u32  = uint32_t;
     using Benson = BensonMask<M, N>;
+    // Keys (keyOf) are below 2 (C + 1) 3^C + 1: KEYBITS bits, a u64 up to 36 points, else 128 bits.
+    static constexpr int keyBits() {
+        unsigned __int128 v = 2 * (C + 1);
+        for (int i = 0; i < C; i++) v *= 3;
+        v += 1;
+        int b = 0;
+        while (b < 128 && (v >> b) != 0) b++;
+        return b;
+    }
+    static constexpr int KEYBITS = keyBits();
+    static_assert(C <= 64 && KEYBITS <= 120, "ForwardSolve: board too large for the keys");
+#ifndef FS_WIDE_KEYS
+#define FS_WIDE_KEYS 0 // 1: 128-bit quotiented keys even where 64 bits would do (tests)
+#endif
+    static constexpr bool WIDE = KEYBITS > 64 || FS_WIDE_KEYS;
+    using Key = std::conditional_t<WIDE, unsigned __int128, u64>;
+    struct KeyHash {
+        size_t operator()(Key k) const { return (size_t)mix((u64)k ^ mix((u64)(k >> 32 >> 32))); }
+    };
     static constexpr u32 INF  = 1u << 30;
     static constexpr int CLEAN = 1 << 30; // a disproof that leans on no line position
     static constexpr u64 BIG   = 1u << 20; // sums above this are replaced by the weak sum
@@ -114,11 +135,11 @@ struct ForwardSolve {
     // node's codes from the parent): a move changes a cell or a few, so a child's codes are its
     // parent's plus a few table terms per image.
     struct Codes {
-        u64 t[NSYM];
+        Key t[NSYM];
     };
     struct Syms {
         int img[8][C]; // img[g][cell]
-        u64 p3[C][8];  // 3^img[g][cell]
+        Key p3[C][8];  // 3^img[g][cell]
         Syms() {
             for (int g = 0; g < 8; g++)
                 for (int i = 0; i < C; i++) {
@@ -127,7 +148,7 @@ struct ForwardSolve {
                     if (g & 2) c = N - 1 - c;
                     if ((g & 4) && M == N) std::swap(r, c);
                     img[g][i] = r * N + c;
-                    u64 p = 1;
+                    Key p = 1;
                     for (int j = 0; j < img[g][i]; j++) p *= 3;
                     p3[i][g] = p;
                 }
@@ -143,12 +164,12 @@ struct ForwardSolve {
         Codes c = cf;
         for (Mask d = from.b ^ to.b; d; d &= d - 1) {
             int i = std::countr_zero(d);
-            u64 sg = to.b >> i & 1 ? 1 : -1ULL;
+            const Key sg = to.b >> i & 1 ? (Key)1 : (Key)0 - 1;
             for (int g = 0; g < NSYM; g++) c.t[g] += sg * sy.p3[i][g];
         }
         for (Mask d = from.w ^ to.w; d; d &= d - 1) {
             int i = std::countr_zero(d);
-            u64 sg = to.w >> i & 1 ? 2 : -2ULL;
+            const Key sg = to.w >> i & 1 ? (Key)2 : (Key)0 - 2;
             for (int g = 0; g < NSYM; g++) c.t[g] += sg * sy.p3[i][g];
         }
         return c;
@@ -156,22 +177,16 @@ struct ForwardSolve {
     static Codes codesOf(const St &s) { return codesFrom(Codes{}, St{}, s); }
     // Key of a state, the same for all its symmetric images. Never 0. Mixed radix, exact:
     // ((t * (C + 1) + ko + 1) * 2 + player - 1) + 1 with t the smallest code (ties: the smallest
-    // ko image), so at most 2 (C + 1) 3^C, which fits 64 bits up to 36 points.
-    static constexpr bool keyFits() {
-        unsigned __int128 v = 2 * (C + 1);
-        for (int i = 0; i < C; i++) v *= 3;
-        return v < ((unsigned __int128)1 << 64);
-    }
-    static_assert(keyFits(), "ForwardSolve: position keys need 2 (C + 1) 3^C < 2^64, up to 36 points");
-    static u64 keyOf(const St &s, const Codes &c) {
+    // ko image), so below 2 (C + 1) 3^C + 1: KEYBITS bits.
+    static Key keyOf(const St &s, const Codes &c) {
         const Syms &sy = syms();
-        u64 t = c.t[0];
+        Key t = c.t[0];
         int ko = s.ko;
         for (int g = 1; g < NSYM; g++) {
             int k = s.ko < 0 ? -1 : sy.img[g][s.ko];
             if (c.t[g] < t || (c.t[g] == t && k < ko)) t = c.t[g], ko = k;
         }
-        return (t * (C + 1) + (u64)(ko + 1)) * 2 + (u64)(s.player - 1) + 1;
+        return (t * (C + 1) + (Key)(ko + 1)) * 2 + (Key)(s.player - 1) + 1;
     }
 
     // -------------------------------
@@ -183,7 +198,7 @@ struct ForwardSolve {
     // AVX; test_forward_solve.cpp checks it), so threads can share a table without locks: a reader
     // sees one whole entry or another, never a mix. A lost update only costs time.
     struct alignas(16) Entry {
-        u64 key = 0;
+        u64 key = 0; // the tag of the position's key (slot()); 0 = empty
         u32 pn = 1, dn = 1;
     };
     // Buckets of PROBE entries, one cache line each: a lookup touches one line.
@@ -195,9 +210,15 @@ struct ForwardSolve {
     struct Table {
         std::vector<Bucket> b;
         u64 mask = 0; // bucket index mask
+        int bits = 0; // log2 of the number of buckets
         void resize(int log2Entries) {
-            b.assign((size_t)1 << (log2Entries - 2), Bucket{});
-            mask = ((u64)1 << (log2Entries - 2)) - 1;
+            bits = log2Entries - 2;
+            if (WIDE && KEYBITS - bits > 63) { // the tag must fit 63 bits (slot())
+                bits = KEYBITS - 63;
+                fprintf(stderr, "ForwardSolve: %d-bit keys need a table of at least 2^%d entries; using that\n", KEYBITS, bits + 2);
+            }
+            b.assign((size_t)1 << bits, Bucket{});
+            mask = ((u64)1 << bits) - 1;
         }
         void clear() { std::fill(b.begin(), b.end(), Bucket{}); }
         // One vmovdqa each way, in asm: from intrinsics the compiler may (and does) split the copy
@@ -220,12 +241,38 @@ struct ForwardSolve {
         x ^= x >> 33, x *= 0xff51afd7ed558ccdULL, x ^= x >> 33, x *= 0xc4ceb9fe1a85ec53ULL, x ^= x >> 33;
         return x;
     }
+    // Where a key is stored: its bucket, and the tag kept in the entry. Keys of 64 bits are their
+    // own tag. Wider keys are first scrambled by a bijection of the KEYBITS-bit numbers (xor-shifts
+    // and odd multipliers, mod 2^KEYBITS); the low `bits` bits pick the bucket and the rest, plus 1
+    // (never 0, which marks an empty entry), is the tag. Bucket and tag give back the scrambled key,
+    // hence the key: a tag match is an exact match, as with 64-bit keys.
+    static Key scramble(Key x) {
+        const Key mask = KEYBITS >= 128 ? ~(Key)0 : ((Key)1 << KEYBITS) - 1;
+        const Key k1 = (((Key)0x9E3779B97F4A7C15ULL << 32 << 32) | (Key)0xD1B54A32D192ED03ULL) & mask;
+        const Key k2 = (((Key)0xC2B2AE3D27D4EB4FULL << 32 << 32) | (Key)0x94D049BB133111EBULL) & mask;
+        constexpr int S = KEYBITS / 2;
+        x ^= x >> S, x = (x * k1) & mask; // k1, k2 are odd
+        x ^= x >> S, x = (x * k2) & mask;
+        x ^= x >> S;
+        return x;
+    }
+    u64 slot(Key key, u64 &tag) const {
+        if constexpr (!WIDE) {
+            tag = (u64)key;
+            return mix((u64)key) & tt->mask;
+        } else {
+            const Key x = scramble(key);
+            tag = (u64)(x >> tt->bits) + 1;
+            return (u64)x & tt->mask;
+        }
+    }
     // (pn, dn) of a stored position, finals as (0, INF) / (INF, 0).
-    bool find(u64 key, u32 &pn, u32 &dn) const {
-        const Bucket &b = tt->b[mix(key) & tt->mask];
+    bool find(Key key, u32 &pn, u32 &dn) const {
+        u64 tag;
+        const Bucket &b = tt->b[slot(key, tag)];
         for (int i = 0; i < PROBE; i++) {
             const Entry e = Table::load(b.e[i]);
-            if (e.key != key) continue;
+            if (e.key != tag) continue;
             pn = e.pn, dn = e.dn;
             if (pn == 0) dn = INF;
             else if (dn == 0) pn = INF;
@@ -239,15 +286,16 @@ struct ForwardSolve {
     static u64 rank(const Entry &e) {
         return e.pn == 0 ? (1ULL << 40) + e.dn : e.dn == 0 ? (1ULL << 40) + e.pn : (u64)e.pn + e.dn;
     }
-    void store(u64 key, u32 pn, u32 dn, u64 work = 0) {
+    void store(Key key, u32 pn, u32 dn, u64 work = 0) {
         const u32 w = (u32)std::clamp<u64>(work, 1, ~0u);
-        const Entry ne{key, pn == 0 ? 0 : dn == 0 ? w : pn, pn == 0 ? w : dn == 0 ? 0 : dn};
-        Bucket &b = tt->b[mix(key) & tt->mask];
+        u64 tag;
+        Bucket &b = tt->b[slot(key, tag)];
+        const Entry ne{tag, pn == 0 ? 0 : dn == 0 ? w : pn, pn == 0 ? w : dn == 0 ? 0 : dn};
         int victim = -1;
         Entry ve{};
         for (int i = 0; i < PROBE; i++) {
             const Entry e = Table::load(b.e[i]);
-            if (e.key == key || e.key == 0) {
+            if (e.key == tag || e.key == 0) {
                 if (e.key == 0) stats.entries++;
                 Table::save(b.e[i], ne);
                 return;
@@ -292,7 +340,7 @@ struct ForwardSolve {
     std::function<int(const St &, Mask areaB, Mask areaW)> adjudicate; // +1 black wins, -1 white wins, 0 unknown
     bool bensonAreas = false; // compute both sides' Benson areas for every position (for the hook)
     std::function<int(const St &)> verify;     // true result: +1 / 0 / -1
-    std::unordered_map<u64, int> line;         // key -> depth of the positions on the current line
+    std::unordered_map<Key, int, KeyHash> line; // key -> depth of the positions on the current line
     std::chrono::steady_clock::time_point t0;
     double lastPrint = 0;
 
@@ -315,7 +363,7 @@ struct ForwardSolve {
 
     struct Kid {
         St s;
-        u64 key;
+        Key key;
         u32 pn, dn;
         int lean; // for a disproven child: CLEAN, or the depth it leans on
         int rank; // move order, see the top of the file
@@ -413,7 +461,7 @@ struct ForwardSolve {
         return n;
     }
 
-    Res mid(const St &s, const Codes &codes, Mask areaB, Mask areaW, u64 key, u32 thPn, u32 thDn, int depth) {
+    Res mid(const St &s, const Codes &codes, Mask areaB, Mask areaW, Key key, u32 thPn, u32 thDn, int depth) {
         if (u32 p, d; lazy && adjudicate && !find(key, p, d)) { // first visit
             u32 pn, dn;
             stats.visits++;
@@ -561,7 +609,7 @@ struct ForwardSolve {
     // these keys, for at most `budget` nodes, until its numbers pass the thresholds (but at
     // least budget / 10 nodes), or until stopped. Returns its numbers as mid() does;
     // the work is the growth of stats.nodes. The table is not cleared.
-    Res job(const St &s, const Codes &codes, Mask areaB, Mask areaW, u64 key, const std::vector<u64> &path, u64 budget,
+    Res job(const St &s, const Codes &codes, Mask areaB, Mask areaW, Key key, const std::vector<Key> &path, u64 budget,
             u32 thPn = INF, u32 thDn = INF) {
         line.clear();
         for (size_t i = 0; i < path.size(); i++) line[path[i]] = (int)i;

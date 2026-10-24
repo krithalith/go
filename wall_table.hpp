@@ -59,7 +59,10 @@
 //   - a black chain that white captures next to the wall group leaves no empty points: they become
 //     white stones of the wall group;
 //   - a black stone next to the wall group that captures a single stone gives white no ko ban.
-template <int M_, int N_, int BITS_ = 6, int CT_ = -1, int TIER_ = 0, int PAINT_ = WALLPAINT>
+// KOM_: white is ko master (never ko-banned; a white-to-move ko state reads the same board without
+// the ko). Always for contract tables (KOM_ = -1: the default, ko master iff CT >= 0); a plain table
+// with KOM_ = 1 is what the two-strip cuts (split_bound.hpp) need, and is still a plain table.
+template <int M_, int N_, int BITS_ = 6, int CT_ = -1, int TIER_ = 0, int PAINT_ = WALLPAINT, int KOM_ = -1>
 struct WallTable {
     using u64 = unsigned long long;
     using u32 = uint32_t;
@@ -69,7 +72,9 @@ struct WallTable {
     // Contract stone (see the top of the file): column CT (-1: none), tier 0 or 2.
     static constexpr int CT = CT_, TIER = TIER_;
     static constexpr bool PAINT = PAINT_ != 0;
+    static constexpr bool KOMASTER = KOM_ < 0 ? CT_ >= 0 : KOM_ != 0;
     static_assert(CT < N && (CT < 0 || TIER == 0 || TIER == 2), "WallTable: contract column / tier");
+    static_assert(CT < 0 || KOMASTER, "WallTable: contract tables are ko master");
 
     static constexpr u64 FULL = C == 64 ? ~0ULL : ((1ULL << C) - 1);
     static constexpr u64 colMask(int col) {
@@ -518,11 +523,11 @@ struct WallTable {
         return evalB(b, wf, ko, top + 1, n);
     }
     // White to move: min over white's moves. rising: stop as soon as the result cannot exceed cur.
-    // Contract tables: white is ko master. Under a ko white may play in the other strip of the cut
-    // (a ko threat, which black answers there) and come back to the same position without the ko,
-    // so a ko state is worth exactly the same board without it.
+    // Contract tables (and KOMASTER plain ones): white is ko master. Under a ko white may play in the
+    // other strip of the cut (a ko threat, which black answers there) and come back to the same
+    // position without the ko, so a ko state is worth exactly the same board without it.
     int evalW(u64 b, u64 wf, int ko, int cur, bool rising, u64 &nLook) const {
-        if (CT >= 0 && ko >= 0) {
+        if (KOMASTER && ko >= 0) {
             nLook++;
             const int x = W(b, wf, -1);
             return rising ? std::max(x, cur) : std::min(x, cur);
@@ -553,7 +558,7 @@ struct WallTable {
             fromBlackState(b, wf, -1);
             for (u64 k = koMask(wf, FULL & ~(b | wf)); k; k &= k - 1) fromBlackState(b, wf, __builtin_ctzll(k));
         }
-        if (CT >= 0 && ko < 0) // contract tables: the same board under a ko reads it (evalW)
+        if (KOMASTER && ko < 0) // ko master: the same board under a ko reads it (evalW)
             for (u64 k = koMask(b, FULL & ~(b | wf)); k; k &= k - 1) mark(b, wf, __builtin_ctzll(k));
     }
 
@@ -977,7 +982,9 @@ struct WallTable {
     // Dump (packed): 64-byte header ("WALLPAK1", u32 M, N, bits, thresholds, u64 living boards,
     // living words, living ko states, the contract tag (0 without a contract stone)), the thresholds
     // as floats, then pres, words, pval, koKey, kval. The ranks are rebuilt on load.
-    static constexpr u64 CONTRACT_TAG = (CT < 0 ? 0 : (u64)(CT + 1) | (u64)(TIER + 1) << 8) | (u64)PAINT << 16;
+    // Bit 16: painted; bit 17: a ko-master PLAIN table (contract tables are always ko master).
+    static constexpr u64 CONTRACT_TAG = (CT < 0 ? 0 : (u64)(CT + 1) | (u64)(TIER + 1) << 8) | (u64)PAINT << 16 |
+                                        (u64)(CT < 0 && KOMASTER) << 17;
     struct DumpHeader { char magic[8]; u32 m, n, bits, nt; u64 nAlive, nWords, nKoAlive, tag; };
     static_assert(sizeof(DumpHeader) == 56);
     bool dump(const char *path) {

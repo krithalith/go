@@ -60,6 +60,7 @@ struct JobSolve {
     using Codes = typename F::Codes;
     using Kid   = typename F::Kid;
     using Res   = typename F::Res;
+    using Key   = typename F::Key;
     using u64   = unsigned long long;
     using u32   = uint32_t;
     static constexpr int C     = M * N;
@@ -69,7 +70,7 @@ struct JobSolve {
     struct Node {
         St s;
         Mask areaB = 0, areaW = 0;
-        u64 key = 0;
+        Key key = 0;
         int parent = -1, depth = 0, mv = -2;
         int first = -1, nkids = 0; // children: nodes[first, first + nkids)
         u32 pn = 1, dn = 1;
@@ -145,8 +146,8 @@ private:
     bool proverToMove(int i) const { return nodes[i].s.player == base.prover; }
 
     // The keys of the positions from the root down to (and with) node i.
-    std::vector<u64> pathTo(int i) const {
-        std::vector<u64> p;
+    std::vector<Key> pathTo(int i) const {
+        std::vector<Key> p;
         for (int j = i; j >= 0; j = nodes[j].parent) p.push_back(nodes[j].key);
         std::reverse(p.begin(), p.end());
         return p;
@@ -200,7 +201,7 @@ private:
     // Add node i's children (from ForwardSolve::genKids, with the tree path as the line); for a
     // node with the prover to move also their children, so the new leaves have the prover to move.
     void expandOne(int i) {
-        const std::vector<u64> path = pathTo(i);
+        const std::vector<Key> path = pathTo(i);
         planner.line.clear();
         for (size_t d = 0; d < path.size(); d++) planner.line[path[d]] = (int)d;
         const Node p = nodes[i];
@@ -309,7 +310,7 @@ private:
             int j = -1;
             u32 thPn = INF, thDn = INF;
             Node leaf;
-            std::vector<u64> path;
+            std::vector<Key> path;
             {
                 std::lock_guard<std::mutex> g(mu);
                 if (stop) break;

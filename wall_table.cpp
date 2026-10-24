@@ -5,6 +5,8 @@
 // Contract tables (contract_bound.hpp): -DCCOL=k -DCTIER=0 or 2, the contract stone in column k
 // (k < ceil(RN / 2)); a cut needs both tiers for every such k (make_contract_tables.sh). They are
 // solved and dumped like the plain ones (-d, -r, -f); the other options are for plain tables.
+// -DWALLKOMASTER=1: a plain table with white as ko master (as contract tables are), for the
+// two-strip cuts of split_bound.hpp; still a valid plain table.
 // Options:
 //   -u    also solve the upper table (black does not lose) and print the lower / upper gap
 //   -f    also solve the lower table with plain full sweeps and compare (checks the dirty marking)
@@ -53,6 +55,9 @@
 #ifndef CTIER
 #define CTIER 0
 #endif
+#ifndef WALLKOMASTER
+#define WALLKOMASTER 0
+#endif
 
 int main(int argc, char **argv) {
     setvbuf(stdout, nullptr, _IOLBF, 0);
@@ -76,10 +81,11 @@ int main(int argc, char **argv) {
         }
         else { fprintf(stderr, "unknown option %s\n", argv[i]); return 2; }
     }
-    using T = WallTable<RM, RN, BITS, CCOL, CTIER>;
+    using T = WallTable<RM, RN, BITS, CCOL, CTIER, WALLPAINT, (CCOL >= 0 ? -1 : WALLKOMASTER)>;
     if (CCOL >= 0 && (upper || life || !coarse.empty())) { fprintf(stderr, "-u, -L, -P and -q are for plain tables\n"); return 2; }
     printf("WallTable %dx%d: %dx%d region above a white wall, white to move%s", RM, RN, RM - 2, RN,
            T::MIRROR ? ", modulo mirror" : "");
+    if (CCOL < 0 && T::KOMASTER) printf("; white is ko master");
     if (CCOL >= 0)
         printf("; contract stone in column %d, tier %d (%s)", CCOL, CTIER,
                CTIER == 0 ? "on the region's last row, its capture is the bottom" : "in the wall, its liberty below it");
