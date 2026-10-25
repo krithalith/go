@@ -1,18 +1,27 @@
 #pragma once
 // ============================================================================
 // WallTable<M, N>: the "region + wall" subgame, solved for every komi at once.
+// The one table engine: with no frame (FR_ = 0, BoardTable at the end of the file)
+// it solves the full board itself.
 //
-// Board: MxN. The last two rows hold a fixed WHITE wall (row M-2 full, row M-1
-// full except its two corners, the wall's eyes); only the (M-2)xN region above
-// it is played in. Rules are RefGameMarkov's, with one
-// restriction: white never fills an eye of the wall (black cannot: suicide).
+// Board: MxN. Only the (M-2)xN REGION (the first M-2 rows) is played in. Row
+// M-2 is a fixed WHITE wall, row M-1 is empty: every wall stone has the empty
+// point behind it as a liberty that nobody can take, so the wall is never
+// captured. Rules are RefGameMarkov's, with stone moves in the region only.
+// Contract stone c (CT >= 0): tier 0, a fixed black stone on the region's last
+// row (losing it is the bottom level); tier 2, a black stone in the wall row,
+// never captured for the same reason (its point behind it is L).
+// The score is the REGION's only (black area - white area there).
+// Full board (FR_ = 0): the region is the whole board, nothing else changes.
 //
 // Stored: one value per WHITE-to-move state (region board, ko point or none),
-// modulo the left-right mirror. The value is black's guaranteed margin
-// (black area - white area, whole board) as a LEVEL: the number of komi
-// thresholds it exceeds. With thresholds k_0 < k_1 < ... a level v means
-// "black wins at every komi k_j with j < v". By default there is a threshold
-// between every two integers, so the level is the exact margin + C.
+// modulo the table's symmetries (those of the board that keep the region, the
+// wall and the contract stone: the left-right mirror for a wall table without
+// an off-centre contract stone, all 4 or 8 for a full board). The value is black's guaranteed margin (in the
+// region) as a LEVEL: the number of komi thresholds it exceeds. With
+// thresholds k_0 < k_1 < ... a level v means "black wins at every komi k_j
+// with j < v". By default there is a threshold between every two integers, so
+// the level is the exact margin + RC.
 //
 // Why one run is enough: komi enters the rules only through the pass (a pass
 // without ko by the player who is behind ends the game), and in terms of the
@@ -43,6 +52,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <algorithm>
+#include <array>
 #include <vector>
 #include <immintrin.h>
 #include "huge_pages.hpp"
@@ -63,13 +73,18 @@
 // KOM_: white is ko master (never ko-banned; a white-to-move ko state reads the same board without
 // the ko). Always for contract tables (KOM_ = -1: the default, ko master iff CT >= 0); a plain table
 // with KOM_ = 1 is what the two-strip cuts (split_bound.hpp) need, and is still a plain table.
-template <int M_, int N_, int BITS_ = 6, int CT_ = -1, int TIER_ = 0, int PAINT_ = WALLPAINT, int KOM_ = -1>
+// FR_: frame rows. 2 = a wall table (the wall row and the empty row behind it); 0 = the full board,
+// no frame: the region is the whole board and the table is the game itself.
+template <int M_, int N_, int BITS_ = 6, int CT_ = -1, int TIER_ = 0, int PAINT_ = WALLPAINT, int KOM_ = -1, int FR_ = 2>
 struct WallTable {
     using u64 = unsigned long long;
     using u32 = uint32_t;
     using u8  = uint8_t;
-    static constexpr int M = M_, N = N_, C = M * N, RC = (M - 2) * N;
-    static_assert(M >= 3 && N >= 3 && C <= 64 && RC <= 30, "WallTable: board must fit 64 bits, region 30");
+    static constexpr int M = M_, N = N_, FR = FR_, C = M * N, RC = (M - FR) * N;
+    static_assert(FR == 2 || FR == 0, "WallTable: 2 frame rows (wall table) or none (full board)");
+    static_assert(FR == 0 || (M >= 3 && N >= 3), "WallTable: a wall table needs a region row and a 3-wide board");
+    static_assert(FR == 2 || CT_ < 0, "WallTable: a full board has no contract stone");
+    static_assert(M >= 1 && N >= 1 && C <= 64 && RC <= 30, "WallTable: board must fit 64 bits, region 30");
     // Contract stone (see the top of the file): column CT (-1: none), tier 0 or 2.
     static constexpr int CT = CT_, TIER = TIER_;
     static constexpr bool PAINT = PAINT_ != 0;
@@ -87,44 +102,11 @@ struct WallTable {
     static constexpr u64 NOT_RIGHT = FULL & ~colMask(N - 1);
     static constexpr u64 REGION    = (1ULL << RC) - 1;
     static constexpr u64 ROWBITS   = (1ULL << N) - 1;
-    // The contract stone c (tier 0: on the region's last row; tier 2: in the wall row) and, for tier
-    // 2, its liberty L under it in the wall's second row.
+    // The contract stone c (tier 0: on the region's last row; tier 2: in the wall row).
     static constexpr u64 CBIT = CT < 0 ? 0 : 1ULL << ((TIER == 0 ? M - 3 : M - 2) * N + CT);
-    static constexpr u64 LBIT = CT >= 0 && TIER == 2 ? 1ULL << ((M - 1) * N + CT) : 0;
-    static constexpr u64 WALL = ((ROWBITS << ((M - 2) * N)) | ((ROWBITS & ~1ULL & ~(1ULL << (N - 1))) << ((M - 1) * N))) &
-                                ~CBIT & ~LBIT;
+    static constexpr u64 WALL = FR == 0 ? 0 : (ROWBITS << ((M - 2) * N)) & ~CBIT; // row M-2; row M-1 stays empty
     static constexpr u64 BWALL  = TIER == 2 ? CBIT : 0;       // black outside the region (tier 2: c)
     static constexpr u64 CFIX   = TIER == 0 ? CBIT : 0;       // black on a region cell, always (tier 0: c)
-    static constexpr bool MIRROR = CT < 0 || 2 * CT == N - 1; // left-right symmetry kept?
-    // Margin = black area - white area over the whole table board; the cells outside the region never
-    // change (the wall row shuts them off from the region), so it is the region's margin plus OUTSIDE:
-    // wall stones -1, c in the wall +1, and each empty area outside (the eyes, L) by the colours next
-    // to it (tier 2: an eye next to L is with L next to c, so neither side's).
-    static constexpr int outsideScore() {
-        const u64 out = FULL & ~REGION, empty = out & ~WALL & ~BWALL;
-        int sc = __builtin_popcountll(BWALL) - __builtin_popcountll(WALL);
-        auto near = [](u64 s) { // neighbours, without the board-edge helpers (not constexpr yet)
-            u64 m = 0;
-            for (int i = 0; i < C; i++)
-                if (s >> i & 1) {
-                    int r = i / N, c = i % N;
-                    if (r > 0) m |= 1ULL << (i - N);
-                    if (r < M - 1) m |= 1ULL << (i + N);
-                    if (c > 0) m |= 1ULL << (i - 1);
-                    if (c < N - 1) m |= 1ULL << (i + 1);
-                }
-            return m;
-        };
-        for (u64 left = empty; left;) {
-            u64 area = left & -left, prev = 0;
-            while (area != prev) prev = area, area |= near(area) & empty;
-            left &= ~area;
-            const bool nw = near(area) & WALL, nb = near(area) & BWALL;
-            sc += (nb && !nw ? 1 : nw && !nb ? -1 : 0) * __builtin_popcountll(area);
-        }
-        return sc;
-    }
-    static constexpr int OUTSIDE = outsideScore();
 
     // -------------------------------
     //             GAME
@@ -166,11 +148,12 @@ struct WallTable {
         }
         return res;
     }
-    // Black's area minus white's area.
+    // Black's area minus white's area in the region. (An empty area of the region never reaches row
+    // M-1: the wall row is between them.)
     static int margin(u64 b, u64 w) {
         u64 e = FULL & ~(b | w);
-        return __builtin_popcountll(b) - __builtin_popcountll(w) + __builtin_popcountll(fill(e, nbr(b))) -
-               __builtin_popcountll(fill(e, nbr(w)));
+        return __builtin_popcountll(b & REGION) - __builtin_popcountll(w & REGION) +
+               __builtin_popcountll(fill(e, nbr(b)) & REGION) - __builtin_popcountll(fill(e, nbr(w)) & REGION);
     }
     // The mover's stone moves (region only): f(own', opp', ko') returns false to stop.
     template <class F>
@@ -228,35 +211,103 @@ struct WallTable {
     //           SYMMETRY
     // -------------------------------
 
-    static u32 flip(u32 s) { // left-right mirror of a region mask
-        static const auto tbl = [] {
-            std::vector<u32> t(4 * 256);
+    // The symmetries of the table: those of the M x N board (4, or 8 on a square) that map the
+    // region, the wall and the contract stone onto themselves. A wall table keeps the left-right
+    // mirror (none if the contract stone is off-centre); the full board keeps all of them.
+    // Candidate g: bit 0 flips the columns, bit 1 the rows, bit 2 then transposes (square only).
+    static constexpr int cellImage(int g, int i) {
+        int r = i / N, c = i % N;
+        if (g & 1) c = N - 1 - c;
+        if (g & 2) r = M - 1 - r;
+        if (g & 4) { const int t = r; r = c, c = t; }
+        return r * N + c;
+    }
+    static constexpr u64 maskImage(int g, u64 s) {
+        u64 o = 0;
+        for (int i = 0; i < C; i++)
+            if (s >> i & 1) o |= 1ULL << cellImage(g, i);
+        return o;
+    }
+    static constexpr bool keeps(int g) {
+        return maskImage(g, REGION) == REGION && maskImage(g, WALL) == WALL && maskImage(g, BWALL) == BWALL &&
+               maskImage(g, CFIX) == CFIX;
+    }
+    static constexpr int NCAND = M == N ? 8 : 4;
+    static constexpr int NG    = [] {
+        int n = 0;
+        for (int g = 0; g < NCAND; g++) n += keeps(g);
+        return n;
+    }();
+    static constexpr std::array<int, NG> GROUP = [] { // GROUP[0] = 0, the identity
+        std::array<int, NG> a{};
+        int n = 0;
+        for (int g = 0; g < NCAND; g++)
+            if (keeps(g)) a[n++] = g;
+        return a;
+    }();
+    static constexpr std::array<int8_t, NG * RC> CELL = [] { // CELL[k * RC + c]: element k on region cell c
+        std::array<int8_t, NG * RC> a{};
+        for (int k = 0; k < NG; k++)
+            for (int c = 0; c < RC; c++) a[k * RC + c] = (int8_t)cellImage(GROUP[k], c);
+        return a;
+    }();
+    static constexpr std::array<u32, NG * 1024> BYTES = [] { // element k on a region mask, byte by byte
+        std::array<u32, NG * 1024> t{};
+        for (int k = 0; k < NG; k++)
             for (int byte = 0; byte < 4; byte++)
                 for (int v = 0; v < 256; v++) {
                     u32 out = 0;
                     for (int bit = 0; bit < 8; bit++) {
-                        int c = byte * 8 + bit;
-                        if ((v >> bit & 1) && c < RC) out |= 1u << ((c / N) * N + (N - 1 - c % N));
+                        const int c = byte * 8 + bit;
+                        if ((v >> bit & 1) && c < RC) out |= 1u << CELL[k * RC + c];
                     }
-                    t[byte * 256 + v] = out;
+                    t[k * 1024 + byte * 256 + v] = out;
                 }
-            return t;
-        }();
-        return tbl[s & 255] | tbl[256 + ((s >> 8) & 255)] | tbl[512 + ((s >> 16) & 255)] | tbl[768 + (s >> 24)];
+        return t;
+    }();
+    static int cellOf(int k, int c) { return CELL[k * RC + c]; }
+    static u32 apply(int k, u32 s) { // element k on a region mask
+        const u32 *t = &BYTES[k * 1024];
+        return t[s & 255] | t[256 + ((s >> 8) & 255)] | t[512 + ((s >> 16) & 255)] | t[768 + (s >> 24)];
     }
-    static int flipCell(int c) { return (c / N) * N + (N - 1 - c % N); }
-    static bool selfMirror(u32 b) { return MIRROR && flip(b) == b; }
-    // Canonical form of (b, w, ko), region masks. Returns true if the board is its own mirror.
-    static bool canon(u32 &b, u32 &w, int &ko) {
-        if (!MIRROR) return false;
-        u32 fb = flip(b);
-        if (fb < b) { b = fb, w = flip(w); if (ko >= 0) ko = flipCell(ko); return false; }
-        if (fb > b) return false;
-        u32 fw = flip(w);
-        if (fw < w) { w = fw; if (ko >= 0) ko = flipCell(ko); return false; }
-        if (fw > w) return false;
-        if (ko >= 0) ko = std::min(ko, flipCell(ko));
-        return true;
+    // A set of group elements: bit k for GROUP[k]. Bit 0, the identity, is always in.
+    using Sym = uint8_t;
+    static Sym stabB(u32 b) { // the elements that fix b
+        Sym st = 1;
+        for (int k = 1; k < NG; k++)
+            if (apply(k, b) == b) st |= (Sym)(1 << k);
+        return st;
+    }
+    static Sym stabW(u32 w, Sym sb) { // those of sb that fix w too
+        Sym st = 1;
+        for (Sym t = sb & (Sym)~1u; t; t &= t - 1)
+            if (apply(__builtin_ctz(t), w) == w) st |= (Sym)(t & -t);
+        return st;
+    }
+    static u32 minImage(u32 b) {
+        u32 m = b;
+        for (int k = 1; k < NG; k++) m = std::min(m, apply(k, b));
+        return m;
+    }
+    // Canonical form of (b, w, ko), region masks: the smallest image, black mask first, then white;
+    // the ko point's smallest image under the elements that give that board.
+    static void canon(u32 &b, u32 &w, int &ko) {
+        if constexpr (NG == 1) return;
+        u32 cb = b, cw = w;
+        Sym at = 1;
+        for (int k = 1; k < NG; k++) {
+            const u32 gb = apply(k, b);
+            if (gb > cb) continue;
+            const u32 gw = apply(k, w);
+            if (gb < cb || gw < cw) cb = gb, cw = gw, at = (Sym)(1 << k);
+            else if (gw == cw) at |= (Sym)(1 << k);
+        }
+        if (ko >= 0) {
+            int best = RC;
+            for (Sym t = at; t; t &= t - 1) best = std::min(best, cellOf(__builtin_ctz(t), ko));
+            ko = best;
+        }
+        b = cb, w = cw;
     }
 
     // -------------------------------
@@ -296,42 +347,54 @@ struct WallTable {
     u64 nBoards = 0, nKo = 0, nStates = 0;
     bool verbose = true;
 
-    static bool canonBlack(u32 b) { return (b & CFIX) == CFIX && (!MIRROR || flip(b) >= b); }
-    // White-to-move ko points of a board, one per symmetry class.
-    static u32 koPointsWhite(u32 b, u32 w, bool sym) {
+    static bool canonBlack(u32 b) {
+        if ((b & CFIX) != CFIX) return false;
+        for (int k = 1; k < NG; k++)
+            if (apply(k, b) < b) return false;
+        return true;
+    }
+    static bool canonWhite(u32 w, Sym sb) { // w is the smallest under the elements fixing b
+        for (Sym t = sb & (Sym)~1u; t; t &= t - 1)
+            if (apply(__builtin_ctz(t), w) < w) return false;
+        return true;
+    }
+    // White-to-move ko points of a canonical board, one per class under st (the board's own
+    // symmetries): the smallest of each.
+    static u32 koPointsWhite(u32 b, u32 w, Sym st) {
         u64 wf = (u64)w | WALL;
         u32 km = (u32)koMask((u64)b | BWALL, FULL & ~((u64)b | BWALL | wf));
-        if (sym)
+        if (st != 1)
             for (u32 t = km; t; t &= t - 1) {
-                int c = __builtin_ctz(t);
-                if (flipCell(c) < c) km &= ~(1u << c);
+                const int c = __builtin_ctz(t);
+                for (Sym g = st & (Sym)~1u; g; g &= g - 1)
+                    if (cellOf(__builtin_ctz(g), c) < c) { km &= ~(1u << c); break; }
             }
         return km;
     }
     u64 boardIndex(u32 b, u32 w) const { return boards.rank(offset[b] + _pext_u32(w, (u32)REGION & ~b)); }
     // Index of the white-to-move state (any orientation).
     u64 index(u32 b, u32 w, int ko) const {
-        bool sym = canon(b, w, ko);
-        u64 bi   = boardIndex(b, w);
+        canon(b, w, ko);
+        u64 bi = boardIndex(b, w);
         if (ko < 0) return bi;
-        u32 km = koPointsWhite(b, w, sym);
+        u32 km = koPointsWhite(b, w, stabW(w, stabB(b)));
         int j  = __builtin_popcount(km & ((1u << ko) - 1));
         u64 p  = bi;
         for (int t = 0; t < j; t++) p = tier[t].rank(p);
         return nBoards + tierBase[j] + tier[j].rank(p);
     }
 
-    // The canonical boards of black mask b, in slot order: f(b, w, boardIndex, sym).
+    // The canonical boards of black mask b, in slot order: f(b, w, boardIndex, the board's symmetries).
     template <class F>
     void walkMask(u32 b, F &&f) const {
         if (!canonBlack(b)) return;
-        bool bSym = selfMirror(b);
+        const Sym sb = stabB(b);
         u32 comp  = (u32)REGION & ~b;
         u64 base = offset[b], cnt = 1ULL << __builtin_popcount(comp), bi = boards.rank(base);
         for (u64 s = 0; s < cnt; s++) {
             if (!boards.get(base + s)) continue;
             u32 w = _pdep_u32((u32)s, comp);
-            f(b, w, bi, bSym && flip(w) == w);
+            f(b, w, bi, sb == 1 ? (Sym)1 : stabW(w, sb));
             bi++;
         }
     }
@@ -347,13 +410,13 @@ struct WallTable {
 #pragma omp for schedule(dynamic, 64) nowait
         for (long long bl = 0; bl < (1LL << RC); bl++) walkMask((u32)bl, f);
     }
-    // The same with a counter per mask: f(b, w, boardIndex, sym, n) counts in n, kept in cnt[b].
+    // The same with a counter per mask: f(b, w, boardIndex, symmetries, n) counts in n, kept in cnt[b].
     template <class F>
     void walkMasks(F &&f, std::vector<u64> &cnt) const {
 #pragma omp parallel for schedule(dynamic, 64)
         for (long long bl = 0; bl < (1LL << RC); bl++) {
             u64 n = 0;
-            walkMask((u32)bl, [&](u32 b, u32 w, u64 bi, bool sym) { f(b, w, bi, sym, n); });
+            walkMask((u32)bl, [&](u32 b, u32 w, u64 bi, Sym st) { f(b, w, bi, st, n); });
             cnt[bl] = n;
         }
     }
@@ -379,12 +442,12 @@ struct WallTable {
         for (long long bl = 0; bl < nb; bl++) {
             u32 b = (u32)bl;
             if (!canonBlack(b)) continue;
-            bool bSym = selfMirror(b);
-            u32 comp  = (u32)REGION & ~b;
-            u64 cnt   = 1ULL << __builtin_popcount(comp);
+            const Sym sb = stabB(b);
+            u32 comp     = (u32)REGION & ~b;
+            u64 cnt      = 1ULL << __builtin_popcount(comp);
             for (u64 s = 0; s < cnt; s++) {
                 u32 w = _pdep_u32((u32)s, comp);
-                if (bSym && flip(w) < w) continue;
+                if (sb != 1 && !canonWhite(w, sb)) continue;
                 if (legal((u64)b | BWALL, (u64)w | WALL)) boards.setAtomic(offset[b] + s);
             }
         }
@@ -400,8 +463,8 @@ struct WallTable {
         {
             std::vector<std::pair<u64, int>> loc;
             u64 k = 0;
-            auto body = [&](u32 b, u32 w, u64 bi, bool sym) {
-                int c = __builtin_popcount(koPointsWhite(b, w, sym));
+            auto body = [&](u32 b, u32 w, u64 bi, Sym st) {
+                int c = __builtin_popcount(koPointsWhite(b, w, st));
                 if (!c) return;
                 k += c;
                 tier[0].setAtomic(bi);
@@ -413,13 +476,13 @@ struct WallTable {
             for (long long bl = 0; bl < nbm; bl++) {
                 u32 b = (u32)bl;
                 if (!canonBlack(b)) continue;
-                bool bSym = selfMirror(b);
-                u32 comp  = (u32)REGION & ~b;
+                const Sym sb = stabB(b);
+                u32 comp     = (u32)REGION & ~b;
                 u64 base = offset[b], cnt = 1ULL << __builtin_popcount(comp), bi = boards.rank(base);
                 for (u64 s = 0; s < cnt; s++) {
                     if (!boards.get(base + s)) continue;
                     u32 w = _pdep_u32((u32)s, comp);
-                    body(b, w, bi, bSym && flip(w) == w);
+                    body(b, w, bi, sb == 1 ? (Sym)1 : stabW(w, sb));
                     bi++;
                 }
             }
@@ -480,9 +543,8 @@ struct WallTable {
     std::vector<u64> dirty;
 
     // Default: a threshold between every two possible margins, level = margin - MINMARGIN. The
-    // margin lies between MINMARGIN (white owns the region) and MAXMARGIN (black owns it); without a
-    // contract stone that is -C to 2 RC - C. The region's own margin is level - RC (regionMargin).
-    static constexpr int MINMARGIN = OUTSIDE - RC, MAXMARGIN = OUTSIDE + RC;
+    // margin lies between MINMARGIN = -RC (white owns the region) and MAXMARGIN = RC (black owns it).
+    static constexpr int MINMARGIN = -RC, MAXMARGIN = RC;
     static constexpr int regionMargin(int lvl) { return lvl - RC; }
     void setExactThresholds() {
         thresholds.clear();
@@ -727,8 +789,8 @@ struct WallTable {
             for (long long bl = 0; bl < nb; bl++) {
                 u32 b = (u32)bl;
                 if (!canonBlack(b)) continue;
-                bool bSym = selfMirror(b);
-                u32 comp  = (u32)REGION & ~b;
+                const Sym sb = stabB(b);
+                u32 comp     = (u32)REGION & ~b;
                 u64 base = offset[b], cnt = 1ULL << __builtin_popcount(comp), bi = boards.rank(base);
                 for (u64 s = 0; s < cnt; s++) {
                     if (!boards.get(base + s)) continue;
@@ -755,8 +817,8 @@ struct WallTable {
                     };
                     one(-1, bi);
                     if (tier[0].get(bi)) {
-                        bool sym = bSym && flip(w) == w;
-                        for (u32 km = koPointsWhite(b, w, sym); km; km &= km - 1) {
+                        const Sym st = sb == 1 ? (Sym)1 : stabW(w, sb);
+                        for (u32 km = koPointsWhite(b, w, st); km; km &= km - 1) {
                             int k = __builtin_ctz(km);
                             one(k, index(b, w, k));
                         }
@@ -877,8 +939,8 @@ struct WallTable {
                 for (long long bl = 0; bl < nb; bl++) {
                     u32 b = (u32)bl;
                     if (!canonBlack(b)) continue;
-                    bool bSym = selfMirror(b);
-                    u32 comp  = (u32)REGION & ~b;
+                    const Sym sb = stabB(b);
+                    u32 comp     = (u32)REGION & ~b;
                     u64 base = offset[b], cnt = 1ULL << __builtin_popcount(comp), bi = boards.rank(base);
                     for (u64 s = 0; s < cnt; s++) {
                         if (!boards.get(base + s)) continue;
@@ -917,8 +979,8 @@ struct WallTable {
                         };
                         one(-1, bi);
                         if (tier[0].get(bi)) {
-                            bool sym = bSym && flip(w) == w;
-                            for (u32 km = koPointsWhite(b, w, sym); km; km &= km - 1) {
+                            const Sym st = sb == 1 ? (Sym)1 : stabW(w, sb);
+                            for (u32 km = koPointsWhite(b, w, st); km; km &= km - 1) {
                                 int k = __builtin_ctz(km);
                                 one(k, index(b, w, k));
                             }
@@ -1059,7 +1121,7 @@ struct WallTable {
         presX.assign(2 * (n64 / 64 + 1), 0);
         // Pass 1: which words have a living board; how many living boards each black mask has.
         std::vector<u64> alive(nb + 1, 0);
-        walkMasks([&](u32 b, u32 w, u64 bi, bool, u64 &n) {
+        walkMasks([&](u32 b, u32 w, u64 bi, Sym, u64 &n) {
             if (!get(bi)) return;
             const u64 slot = offset[b] + _pext_u32(w, (u32)REGION & ~b);
             __atomic_fetch_or(&presX[2 * (slot >> 12)], 1ULL << (slot >> 6 & 63), __ATOMIC_RELAXED);
@@ -1075,7 +1137,7 @@ struct WallTable {
         pval.assign(nAlive / PER + 1, 0);
         // Pass 2: the word bits and the values, in slot order (masks are in slot order).
         std::vector<u64> none(nb + 1, 0);
-        walkMasks([&](u32 b, u32 w, u64 bi, bool, u64 &n) {
+        walkMasks([&](u32 b, u32 w, u64 bi, Sym, u64 &n) {
             const int v = get(bi);
             if (!v) return;
             const u64 slot = offset[b] + _pext_u32(w, (u32)REGION & ~b), wi = slot >> 6;
@@ -1086,15 +1148,15 @@ struct WallTable {
         // Ko states above the bottom: counted per mask, then written in key order (slot order, then
         // ko point), so no sorting.
         std::vector<u64> kos(nb + 1, 0);
-        walkMasks([&](u32 b, u32 w, u64, bool sym, u64 &n) {
-            for (u32 km = koPointsWhite(b, w, sym); km; km &= km - 1) n += get(index(b, w, __builtin_ctz(km))) != 0;
+        walkMasks([&](u32 b, u32 w, u64, Sym st, u64 &n) {
+            for (u32 km = koPointsWhite(b, w, st); km; km &= km - 1) n += get(index(b, w, __builtin_ctz(km))) != 0;
         }, kos);
         run = 0;
         for (long long b = 0; b <= nb; b++) { u64 x = kos[b]; kos[b] = run, run += x; }
         koKey.assign(run, 0), kval.assign(run / PER + 1, 0);
-        walkMasks([&](u32 b, u32 w, u64, bool sym, u64 &n) {
+        walkMasks([&](u32 b, u32 w, u64, Sym st, u64 &n) {
             const u64 slot = offset[b] + _pext_u32(w, (u32)REGION & ~b);
-            for (u32 km = koPointsWhite(b, w, sym); km; km &= km - 1) {
+            for (u32 km = koPointsWhite(b, w, st); km; km &= km - 1) {
                 const int k = __builtin_ctz(km), v = get(index(b, w, k));
                 if (v) koKey[kos[b] + n] = slot << 5 | (u64)k, pput(kval, kos[b] + n, v), n++;
             }
@@ -1104,16 +1166,16 @@ struct WallTable {
     // Every state looked up in the packed table, against the dense one: the number that differ.
     u64 checkPacked() const {
         std::atomic<u64> bad{0};
-        walk([&](u32 b, u32 w, u64 bi, bool sym) {
-            u64 x = get(bi) != packedGet(b, w, -1);
-            for (u32 km = koPointsWhite(b, w, sym); km; km &= km - 1) {
-                const int k = __builtin_ctz(km);
-                x += get(index(b, w, k)) != packedGet(b, w, k);
-                // the other orientation of the same state
-                u32 fb = flip(b), fw = flip(w);
-                if (MIRROR) x += get(index(b, w, k)) != packedGet(fb, fw, flipCell(k));
+        walk([&](u32 b, u32 w, u64 bi, Sym st) {
+            u64 x = 0;
+            for (int g = 0; g < NG; g++) { // every orientation of the same states
+                const u32 gb = apply(g, b), gw = apply(g, w);
+                x += get(bi) != packedGet(gb, gw, -1);
+                for (u32 km = koPointsWhite(b, w, st); km; km &= km - 1) {
+                    const int k = __builtin_ctz(km);
+                    x += get(index(b, w, k)) != packedGet(gb, gw, cellOf(g, k));
+                }
             }
-            if (MIRROR) x += get(bi) != packedGet(flip(b), flip(w), -1);
             if (x) bad += x;
         });
         return bad;
@@ -1128,9 +1190,9 @@ struct WallTable {
     void unpack() {
         if (!nStates || boards.words.empty()) buildIndex();
         val.assign(nStates / PER + 1, 0);
-        walk([&](u32 b, u32 w, u64 bi, bool sym) {
+        walk([&](u32 b, u32 w, u64 bi, Sym st) {
             put(bi, packedGet(b, w, -1));
-            for (u32 km = koPointsWhite(b, w, sym); km; km &= km - 1) {
+            for (u32 km = koPointsWhite(b, w, st); km; km &= km - 1) {
                 const int k = __builtin_ctz(km);
                 put(index(b, w, k), packedGet(b, w, k));
             }
@@ -1146,7 +1208,7 @@ struct WallTable {
     // as floats, then pres, words, pval, koKey, kval. The ranks are rebuilt on load.
     // Bit 16: painted; bit 17: a ko-master PLAIN table (contract tables are always ko master).
     static constexpr u64 CONTRACT_TAG = (CT < 0 ? 0 : (u64)(CT + 1) | (u64)(TIER + 1) << 8) | (u64)PAINT << 16 |
-                                        (u64)(CT < 0 && KOMASTER) << 17;
+                                        (u64)(CT < 0 && KOMASTER) << 17 | (u64)(FR == 0) << 18;
     struct DumpHeader { char magic[8]; u32 m, n, bits, nt; u64 nAlive, nWords, nKoAlive, tag; };
     static_assert(sizeof(DumpHeader) == 56);
     bool dump(const char *path) {
@@ -1202,9 +1264,21 @@ struct WallTable {
                  get(kval, h.nKoAlive / PER + 1);
             ok = ok && fgetc(f) == EOF;
         }
+        // Dumps before 2026-10-25 counted the whole table board (the wall too) in the score, so their
+        // labels are shifted by a constant; the levels are the same. Exact and depth tables get their
+        // labels from the levels' meaning; a coarse table (-q) keeps the ones in the file.
+        if (ok && h.nt == (u32)(MAXMARGIN - MINMARGIN)) setExactThresholds();
+        if (ok && (h.nt == 1 || isPassDepth())) thresholds[0] = MINMARGIN + 0.5f; // life / pass depth: the bottom
         if (!ok) fprintf(stderr, "%s: not a packed table for this board / bit width / contract stone, or truncated\n", path);
         fclose(f);
         if (ok) packedRanks(), packed = true, memoId = nextMemoId();
         return ok;
     }
 };
+
+// The full board as a table: no frame, the region is the whole board, so the table is the game
+// itself, solved for every komi at once (white-to-move states stored; black to move is one ply).
+// By the colour swap (black <-> white, the player to move too, komi negated), white's guaranteed
+// margin in a state is black's in the swapped state: so this one table gives both bounds.
+template <int M, int N, int BITS = 6>
+using BoardTable = WallTable<M, N, BITS, -1, 0, 0, 0, 0>;

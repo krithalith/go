@@ -44,7 +44,7 @@ int main() {
         unsigned long long wp = 0, wq = 0;
         for (unsigned long long i = 0; i < n; i++) wp += plain.get(i) > k, wq += painted.get(i) > k;
         if (wp == 0 || wp == n) continue;
-        const float komi = plain.thresholds[k] - P::OUTSIDE; // as a region-only komi
+        const float komi = plain.thresholds[k]; // region-only komi
         printf("    region margin > %5.1f: plain %12llu, painted %12llu (%.3f%% lost)\n", komi, wp, wq, 100.0 * (wp - wq) / wp);
     }
     printf("  [%.1fs]\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());

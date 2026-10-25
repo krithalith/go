@@ -4,23 +4,25 @@
 // region + wall table (wall_table.hpp).
 //
 // For a side of the board and a colour ("the region player"): keep the stones
-// in the region, replace the two rows along that side by the OPPONENT's
-// immortal wall, drop the region player's chains that are left without a
+// in the region, put the OPPONENT's immortal wall next to it (the rest of the
+// board is "outside"), drop the region player's chains that are left without a
 // liberty, keep the ko point only if it is still a ko there, and look the
-// result up. The table margin is then a lower bound on what the region player
+// result up. The table's (region) margin, with every point outside the region
+// counted for the opponent, is then a lower bound on what the region player
 // can force in the real position:
 //
-//     real margin (region player's area - opponent's area)  >=  table margin
+//     real margin (region player's area - opponent's area)
+//         >=  region margin in the table  -  (points outside the region)
 //
 // (checked exhaustively against full solutions on small boards with
-// wall_validate / wall_table_check). With PAINTED tables (-DWALLPAINT=1, see
+// wall_validate / wall_bound_check). With PAINTED tables (-DWALLPAINT=1, see
 // wall_table.hpp) the cut-off chains are painted white instead of dropped, and
 // the bound is proven, see PROOF below. The table stores the
 // wall-owner-to-move states; when the region player is to move the value is one
 // ply of maximum over it.
 //
 // Optional Benson bonus: every point of the region player's unconditionally
-// alive area that lies in the two wall rows is counted for the opponent by the
+// alive area that lies outside the region is counted for the opponent by the
 // table but belongs to the region player for good, so it adds 2 to the bound.
 //
 // A table for a TM x TN board (region (TM-2) x TN) fits every side of an M x N
@@ -31,9 +33,8 @@
 //   - TM == D: the wall covers the rest of the board exactly.
 //   - TM == D + 1 (OVERHANGING): only the wall's first row is on the board.
 //   - TM < D: more rows lie beyond the wall; they are outside too.
-// In every case (proofs.md, Theorem 1, delta = |frame| - |outside|)
-//     real margin  >=  table margin + (TM - D) * TN
-// i.e. the region's own margin minus every outside point.
+// In every case (proofs.md, Theorem 1) the bound is the region's own margin
+// minus every outside point.
 // KM = 1: a ko-master plain table (wall_table -DWALLKOMASTER=1); the same bound holds, but
 // forward_solve uses such tables only in two-strip cuts (split_bound.hpp).
 //
@@ -49,8 +50,8 @@
 // outside), so (I1)-(I3) hold. Black plays the table's strategy:
 //  - Score: each point of r is owned by the same side as in t or a better one
 //    for black (I1, I2: empty areas that are black's in t touch black only and
-//    are the same area in r), and the table counts the outside as white.
-//    So margin(r) >= margin(t), and a pass ends r only when it would end t, or
+//    are the same area in r), and the bound counts the outside as white.
+//    So margin(r) >= margin(t) - |outside|, and a pass ends r only when it would end t, or
 //    when black is ahead in r.
 //  - Black's table moves: an empty point of t is empty in r; black's chain has
 //    at least its table liberties; a white chain captured in t is not in the
@@ -92,9 +93,9 @@ struct WallBound {
     Tbl tbl;
     struct Placement {
         int cellOf[Tbl::RC]; // table region cell -> board cell
-        int regionOf[C];     // board cell -> table region cell, -1 in the wall rows
+        int regionOf[C];     // board cell -> table region cell, -1 outside the region
         Mask wallArea = 0;   // board cells under the wall
-        int extra = 0;       // (TM - D) * TN: frame points minus outside points
+        int over = 0;        // TM - D: rows the table board has beyond the board's own (overhang > 0)
         bool rows = false;   // every table row is a run of consecutive board cells: copied by shifts
         int rowStart[Tbl::RC / TN];
         const char *name = "";
@@ -122,7 +123,7 @@ struct WallBound {
         auto add = [&](const char *name, int over, auto &&map) {
             Placement p;
             p.name  = name;
-            p.extra = over * TN;
+            p.over  = over;
             for (int i = 0; i < C; i++) p.regionOf[i] = -1;
             for (int t = 0; t < Tbl::RC; t++) {
                 int cell          = map(t / TN, t % TN);
@@ -150,7 +151,7 @@ struct WallBound {
         }
         if (verbose)
             printf("  wall table %dx%d (%dx%d region%s%s): %llu boards above the bottom, %zu placements on the %dx%d board\n", TM, TN,
-                   TM - 2, TN, !places.empty() && places[0].extra > 0 ? ", overhanging" : !places.empty() && places[0].extra < 0 ? ", rows beyond the wall" : "",
+                   TM - 2, TN, !places.empty() && places[0].over > 0 ? ", overhanging" : !places.empty() && places[0].over < 0 ? ", rows beyond the wall" : "",
                    KM ? ", ko master" : "", tbl.nAlive, places.size(), M, N);
         return !places.empty();
     }
@@ -174,7 +175,7 @@ struct WallBound {
                     else if (theirs >> cell & 1) tw |= 1ULL << t;
                 }
             unsigned long long twf = tw | Tbl::WALL, e = Tbl::FULL & ~(tb | twf);
-            const unsigned long long cut = tb & ~Tbl::withLiberty(tb, e); // chains that lived off the wall rows
+            const unsigned long long cut = tb & ~Tbl::withLiberty(tb, e); // chains that lived off the outside
             tb &= ~cut;
             if (Tbl::PAINT) twf |= cut; // painted tables: they become part of the wall (provable)
             e = Tbl::FULL & ~(tb | twf);
@@ -186,7 +187,7 @@ struct WallBound {
                 if (km >> t & 1) ko = t;
             }
             int lvl = s.player == colour ? tbl.blackToMove(tb, twf, ko) : tbl.W(tb, twf, ko);
-            int m   = lvl + Tbl::MINMARGIN + p.extra;
+            int m   = Tbl::regionMargin(lvl) - (C - Tbl::RC); // every point outside the region counted white
             if (safe) m += 2 * std::popcount(safe & p.wallArea);
             best = std::max(best, m);
         }

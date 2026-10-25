@@ -135,7 +135,7 @@ static bool variation(u64 b, u64 wf, int ko, int player, u64 seed, bool trace) {
                 if (!passOk) { printf(" ?\n"); return false; }
                 printf(" W pass");
                 if (ko < 0 && lvS >= v) {
-                    printf("\n    over: margin %+d on the board (value of the start: %+d)\n", T::margin(b, wf), start - T::C);
+                    printf("\n    over: margin %+d in the region (value of the start: %+d)\n", T::margin(b, wf), T::regionMargin(start));
                     printBoard(b, wf, -1);
                     return true;
                 }
@@ -178,7 +178,7 @@ static std::vector<BlackOpt> blackOptions(u64 b, u64 wf, int ko, int &nLegal) {
     std::vector<BlackOpt> v;
     nLegal = 1;
     int r = t.W(b, wf, -1);
-    if (r > 0 && (ko >= 0 || T::margin(b, wf) > -T::C)) v.push_back({b, wf, -1, r, "pass"});
+    if (r > 0 && (ko >= 0 || T::margin(b, wf) > T::MINMARGIN)) v.push_back({b, wf, -1, r, "pass"});
     T::stoneMoves(b, wf, ko, [&](u64 b2, u64 w2, int ko2) {
         nLegal++;
         int r2 = t.W(b2, w2, ko2);
@@ -293,7 +293,7 @@ int main(int argc, char **argv) {
     if (!t.load(path)) return 1;
     t.unpack(); // the dense table and its index, for walking every state
     printf("loaded %s: %dx%d, %llu white-to-move states\n\n", path, RM, RN, t.nStates);
-    auto name = [&](int lvl) { return lvl - T::C; }; // exact tables: level = margin + C
+    auto name = [&](int lvl) { return T::regionMargin(lvl); }; // exact tables: level = region margin + RC
 
     if (lifeTable) {
         passMode = t.isPassDepth();
@@ -332,7 +332,7 @@ int main(int argc, char **argv) {
 
     if (small) {
         u64 wf = T::WALL;
-        printf("Few black stones, no white stones. Margin with white to move / black to move (bottom = %d):\n", -T::C);
+        printf("Few black stones, no white stones. Margin with white to move / black to move (bottom = %d):\n", T::MINMARGIN);
         printf("  empty region: %+d / %+d\n", name(t.W(0, wf, -1)), name(t.blackToMove(0, wf, -1)));
         printf("  one black stone, by its position:\n");
         for (int c = 0; c < T::RC; c++)
@@ -343,7 +343,7 @@ int main(int argc, char **argv) {
         for (int c = 0; c < T::RC; c++)
             for (int d = c + 1; d < T::RC; d++) {
                 u64 b = 1ULL << c | 1ULL << d;
-                if (T::flip((uint32_t)b) < (uint32_t)b) continue; // one of each mirror pair
+                if (T::minImage((uint32_t)b) < (uint32_t)b) continue; // one of each symmetry class
                 total++;
                 int w = t.W(b, wf, -1), bl = t.blackToMove(b, wf, -1);
                 if (w == 0) continue;
@@ -359,7 +359,7 @@ int main(int argc, char **argv) {
         for (int c = 0; c < T::RC; c++)
             for (int d = c + 1; d < T::RC; d++) {
                 u64 b = 1ULL << c | 1ULL << d;
-                if (T::flip((uint32_t)b) < (uint32_t)b) continue;
+                if (T::minImage((uint32_t)b) < (uint32_t)b) continue;
                 hist[t.blackToMove(b, wf, -1)]++;
             }
         printf("  two black stones, black to move, margin : placements\n");
@@ -398,7 +398,7 @@ int main(int argc, char **argv) {
             for (long long bl = 0; bl < nb; bl++) {
                 uint32_t b = (uint32_t)bl;
                 if (!T::canonBlack(b)) continue;
-                bool bSym     = T::flip(b) == b;
+                const auto sb = T::stabB(b);
                 uint32_t comp = (uint32_t)T::REGION & ~b;
                 u64 base = t.offset[b], n = 1ULL << __builtin_popcount(comp), bi = t.boards.rank(base);
                 for (u64 s = 0; s < n; s++) {
@@ -406,7 +406,7 @@ int main(int argc, char **argv) {
                     uint32_t w = _pdep_u32((uint32_t)s, comp);
                     see(b, w, -1, bi);
                     if (t.tier[0].get(bi))
-                        for (uint32_t km = T::koPointsWhite(b, w, bSym && T::flip(w) == w); km; km &= km - 1) {
+                        for (uint32_t km = T::koPointsWhite(b, w, T::stabW(w, sb)); km; km &= km - 1) {
                             int k = __builtin_ctz(km);
                             see(b, w, k, t.index(b, w, k));
                         }

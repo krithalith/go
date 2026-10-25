@@ -1,7 +1,7 @@
 // Region + white wall table for every komi at once (see wall_table.hpp). The one generator of the
 // tables forward_solve reads (-T).
 //   g++ -std=c++20 -O3 -march=native -fopenmp -DRM=5 -DRN=5 wall_table.cpp -o wall_table && ./wall_table -d t.bin
-// RM x RN is the table board: the region is its first RM - 2 rows, the wall the last two.
+// RM x RN is the table board: the region is its first RM - 2 rows, then the wall row and an empty row.
 // Contract tables (contract_bound.hpp): -DCCOL=k -DCTIER=0 or 2, the contract stone in column k
 // (k < ceil(RN / 2)); a cut needs both tiers for every such k (make_contract_tables.sh). They are
 // solved and dumped like the plain ones (-d, -r, -f); the other options are for plain tables.
@@ -84,7 +84,7 @@ int main(int argc, char **argv) {
     using T = WallTable<RM, RN, BITS, CCOL, CTIER, WALLPAINT, (CCOL >= 0 ? -1 : WALLKOMASTER)>;
     if (CCOL >= 0 && (upper || life || !coarse.empty())) { fprintf(stderr, "-u, -L, -P and -q are for plain tables\n"); return 2; }
     printf("WallTable %dx%d: %dx%d region above a white wall, white to move%s", RM, RN, RM - 2, RN,
-           T::MIRROR ? ", modulo mirror" : "");
+           T::NG == 2 ? ", modulo mirror" : "");
     if (CCOL < 0 && T::KOMASTER) printf("; white is ko master");
     if (CCOL >= 0)
         printf("; contract stone in column %d, tier %d (%s)", CCOL, CTIER,
@@ -174,6 +174,7 @@ int main(int argc, char **argv) {
         }
         fclose(f);
         if (!ok) { fprintf(stderr, "%s: not an old dump of this table, or truncated\n", oldRead); return 1; }
+        if (oh.nt == (uint32_t)(T::MAXMARGIN - T::MINMARGIN)) lo.setExactThresholds(); // old labels counted the wall too
         printf("  loaded %s (old dense format)\n", oldRead);
     } else lo.solve(true, true);
     // Dump before anything else, so a long solve is safe on disk.
@@ -196,7 +197,8 @@ int main(int argc, char **argv) {
                   oh.bits == BITS && oh.nb == lo.nBoards && oh.ns == lo.nStates && oh.nk == lo.nKo && oh.pad[0] == T::CONTRACT_TAG &&
                   oh.nt == lo.thresholds.size();
         std::vector<float> th(oh.nt);
-        ok = ok && fread(th.data(), sizeof(float), oh.nt, f) == oh.nt && th == lo.thresholds;
+        ok = ok && fread(th.data(), sizeof(float), oh.nt, f) == oh.nt &&
+             (th == lo.thresholds || oh.nt == (uint32_t)(T::MAXMARGIN - T::MINMARGIN)); // exact: the labels may be old ones
         if (!ok) { fprintf(stderr, "%s: not an old dump of this table (size, states, thresholds)\n", oldPath); return 1; }
         unsigned long long differ = 0, done = 0;
         std::vector<unsigned long long> buf(1 << 22);
@@ -213,7 +215,7 @@ int main(int argc, char **argv) {
     }
     auto h = lo.histogram();
     unsigned long long alive = lo.nStates - h[0];
-    printf("  white-to-move states by black's guaranteed margin:\n");
+    printf("  white-to-move states by black's guaranteed margin (in the region):\n");
     for (int v = 0; v <= lo.top; v++)
         if (h[v])
             printf("  %+4d : %14llu  %8.4f%%  %8.4f%% of the states with life\n", v + T::MINMARGIN, h[v], 100.0 * h[v] / lo.nStates,

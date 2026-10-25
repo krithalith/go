@@ -96,7 +96,7 @@ int main(int argc, char **argv) {
     for (int c = 1; c < L; c++) revived += joint[0][c];
     if (better || revived) printf("  *** painted above plain: %llu states, alive only when painted: %llu (unexpected) ***\n", better, revived);
 
-    printf("\nblack's margin above k (whole-table margin, wall counted white; region margin = this - (%d)), plain vs painted:\n", P::OUTSIDE);
+    printf("\nblack's margin above k (in the region), plain vs painted:\n");
     for (int k = 1; k < L; k++) { // margin > k - 0.5 + M0  <=>  level >= k
         unsigned long long wp = 0, wq = 0;
         for (int a = k; a < L; a++) wp += histP[a];
