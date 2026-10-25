@@ -916,6 +916,33 @@ struct DenseRetro {
         return true;
     }
 
+    // Build the index and keep a dump's values as they are, 2 bits per state (0 draw, 1 mover wins,
+    // 2 mover loses): a quarter of loadValues()' memory, for reading only (resultOf2()).
+    std::vector<u8> wdl2;
+    bool loadWDL2(const char *path) {
+        buildIndex();
+        FILE *f = fopen(path, "rb");
+        if (!f) { perror(path); return false; }
+        DumpHeader h, want;
+        want.nBoards = nBoards, want.nStates = nStates, want.nKo = nKo;
+        bool ok = fread(&h, sizeof h, 1, f) == 1 && memcmp(&h, &want, sizeof h) == 0;
+        if (!ok) fprintf(stderr, "%s: header does not match this board / komi\n", path);
+        wdl2.assign((nStates + 3) / 4, 0);
+        for (u64 i = 0; ok && i < wdl2.size(); i += 1u << 26) {
+            const u64 k = std::min<u64>(wdl2.size() - i, 1u << 26);
+            ok = fread(&wdl2[i], 1, k, f) == k;
+            if (!ok) fprintf(stderr, "%s: truncated\n", path);
+        }
+        fclose(f);
+        return ok;
+    }
+    PlayResult resultOf2(const St &s) const {
+        const u64 i = indexOfSt(s);
+        const int v = wdl2[i / 4] >> (2 * (i % 4)) & 3;
+        if (v == 0) return DRAW;
+        return (s.player == 1) == (v == 1) ? WIN : LOSS;
+    }
+
     // -------------------------------
     //           CERTIFICATE
     // -------------------------------

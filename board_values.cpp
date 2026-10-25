@@ -11,6 +11,9 @@
 //   ./board_values 3x4 4x4      the boards named (rows x columns, any order)
 //   ./board_values -m 16        every board with at most 16 points (rows <= columns)
 //   -v                          the solver's progress (sweeps)
+//   -d DIR                      after solving, dump each board's table to DIR/board-MxN.bin (dense:
+//                               6 bits per white-to-move state; 5x5 is about 43 GB)
+//   -r DIR                      read the tables from DIR instead of solving (for the printout)
 // Boards up to 25 points (the index has 2^points entries per black mask).
 #include "wall_table.hpp"
 #include <chrono>
@@ -22,6 +25,7 @@
 #include <vector>
 
 static bool verbose = false;
+static const char *dumpDir = nullptr, *readDir = nullptr;
 
 template <int M, int N>
 static void solveBoard() {
@@ -31,7 +35,12 @@ static void solveBoard() {
     auto tp   = std::make_unique<T>(); // freed after this board
     T &t      = *tp;
     t.verbose = verbose;
-    const auto st = t.solve(true, true);
+    const std::string file = std::string(dumpDir ? dumpDir : readDir ? readDir : ".") + "/board-" + std::to_string(M) + "x" +
+                             std::to_string(N) + ".bin";
+    typename T::SolveStats st;
+    if (readDir) {
+        if (!t.loadDense(file.c_str())) return;
+    } else st = t.solve(true, true);
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     // Values as margins: level v = black wins at every threshold below v, i.e. margin >= v - C.
     auto lowerW = [&](unsigned long long b, unsigned long long w, int ko) { return T::regionMargin(t.W(b, w, ko)); };
@@ -42,6 +51,10 @@ static void solveBoard() {
     printf("%dx%d  %2d points  L %+3d  U %+3d  %s   [%llu states, %d sweeps, %.1fs]\n", M, N, C, L, U,
            L == U ? ("value " + std::to_string(L)).c_str() : "(a gap: no forced win in between)", (unsigned long long)t.nStates,
            st.sweeps, secs);
+    if (dumpDir && !readDir) {
+        if (t.dumpDense(file.c_str())) printf("    dumped to %s\n", file.c_str());
+        else printf("    *** the dump to %s FAILED ***\n", file.c_str());
+    }
     // First moves: black plays x, then white is to move. L_x from the table; U_x = -(white's margin),
     // white's being black's after the swap: black to move, a white stone on x.
     std::vector<int> lo(C), up(C);
@@ -91,6 +104,8 @@ int main(int argc, char **argv) {
     std::vector<const Entry *> todo;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-v")) verbose = true;
+        else if (!strcmp(argv[i], "-d") && i + 1 < argc) dumpDir = argv[++i];
+        else if (!strcmp(argv[i], "-r") && i + 1 < argc) readDir = argv[++i];
         else if (!strcmp(argv[i], "-m") && i + 1 < argc) {
             const int maxC = atoi(argv[++i]);
             for (const Entry &e : boards)
@@ -106,7 +121,7 @@ int main(int argc, char **argv) {
             todo.push_back(f);
         }
     }
-    if (todo.empty()) { fprintf(stderr, "usage: board_values [-v] BOARD... | -m MAXPOINTS\n"); return 2; }
+    if (todo.empty()) { fprintf(stderr, "usage: board_values [-v] [-d DIR | -r DIR] BOARD... | -m MAXPOINTS\n"); return 2; }
     printf("Markov rules (area scoring, no suicide, basic ko, a pass by the player behind without a ko ban ends\n"
            "the game). Black wins at every komi below L, white at every komi above U, black moves first.\n");
     for (const Entry *e : todo) e->run();

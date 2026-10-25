@@ -1211,6 +1211,47 @@ struct WallTable {
                                         (u64)(CT < 0 && KOMASTER) << 17 | (u64)(FR == 0) << 18;
     struct DumpHeader { char magic[8]; u32 m, n, bits, nt; u64 nAlive, nWords, nKoAlive, tag; };
     static_assert(sizeof(DumpHeader) == 56);
+    // Dense dump (for full boards, where nearly every state is above the bottom and packing saves
+    // nothing): 64-byte header ("WALLDNS1", u32 M, N, bits, thresholds, u64 states, tag, 0, 0), the
+    // thresholds (floats), then the value words as in memory (PER levels of BITS bits per word, in
+    // state order). The index is rebuilt on load (it depends only on the board and the layout).
+    struct DenseHeader { char magic[8]; u32 m, n, bits, nt; u64 nStates, tag, pad[2]; };
+    static_assert(sizeof(DenseHeader) == 56);
+    bool dumpDense(const char *path) const {
+        FILE *f = fopen(path, "wb");
+        if (!f) { perror(path); return false; }
+        DenseHeader h = {{'W', 'A', 'L', 'L', 'D', 'N', 'S', '1'}, (u32)M, (u32)N, (u32)BITS, (u32)thresholds.size(), nStates,
+                         CONTRACT_TAG, {0, 0}};
+        bool ok = fwrite(&h, sizeof h, 1, f) == 1 && fwrite(thresholds.data(), sizeof(float), thresholds.size(), f) == thresholds.size();
+        for (u64 i = 0; ok && i < val.size(); i += 1u << 24) { // 128 MB at a time
+            const u64 k = std::min<u64>(val.size() - i, 1u << 24);
+            ok = fwrite(&val[i], 8, k, f) == k;
+        }
+        if (!ok) perror(path);
+        ok = fclose(f) == 0 && ok;
+        return ok;
+    }
+    bool loadDense(const char *path) {
+        if (!nStates) buildIndex();
+        FILE *f = fopen(path, "rb");
+        if (!f) { perror(path); return false; }
+        DenseHeader h;
+        bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "WALLDNS1", 8) && h.m == (u32)M && h.n == (u32)N &&
+                  h.bits == (u32)BITS && h.nt <= VMASK && h.nStates == nStates && h.tag == CONTRACT_TAG;
+        if (ok) {
+            thresholds.resize(h.nt), top = (int)h.nt;
+            ok = fread(thresholds.data(), sizeof(float), h.nt, f) == h.nt;
+            val.assign(nStates / PER + 1, 0);
+            for (u64 i = 0; ok && i < val.size(); i += 1u << 24) {
+                const u64 k = std::min<u64>(val.size() - i, 1u << 24);
+                ok = fread(&val[i], 8, k, f) == k;
+            }
+            ok = ok && fgetc(f) == EOF;
+        }
+        if (!ok) fprintf(stderr, "%s: not a dense dump of this table, or truncated\n", path);
+        fclose(f);
+        return ok;
+    }
     bool dump(const char *path) {
         if (!packed && !havePacked()) pack();
         FILE *f = fopen(path, "wb");
