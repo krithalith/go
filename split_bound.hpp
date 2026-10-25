@@ -123,22 +123,15 @@ private:
             if (ma + mb > target) return note(" (opponent to move)", ma, mb), true;
             return false;
         }
-        // The region player to move: one stone in A (then B has no ko) or one in B. No pass.
-        bool yes     = false;
+        // The region player to move: one stone in A (then B has no ko) or one in B. No pass. The
+        // best stone in a strip is all that matters (margins rise with levels).
         const int b0 = TB::regionMargin(tb->W(bb, bw, -1));
-        TA::stoneMoves(ab, aw, koA, [&](u64 b2, u64 w2, int ko2) {
-            const int ma = TA::regionMargin(ta->W(b2, w2, ko2));
-            if (ma + b0 > target) yes = true, note(" to move, a stone in A", ma, b0);
-            return !yes;
-        });
-        if (yes) return true;
+        const int la = ta->bestStone(ab, aw, koA);
+        if (la >= 0 && TA::regionMargin(la) + b0 > target) return note(" to move, a stone in A", TA::regionMargin(la), b0), true;
         const int a0 = TA::regionMargin(ta->W(ab, aw, -1));
         if (a0 + TB::RC <= target) return false;
-        TB::stoneMoves(bb, bw, koB, [&](u64 b2, u64 w2, int ko2) {
-            const int mb = TB::regionMargin(tb->W(b2, w2, ko2));
-            if (a0 + mb > target) yes = true, note(" to move, a stone in B", a0, mb);
-            return !yes;
-        });
-        return yes;
+        const int lb = tb->bestStone(bb, bw, koB);
+        if (lb >= 0 && a0 + TB::regionMargin(lb) > target) return note(" to move, a stone in B", a0, TB::regionMargin(lb)), true;
+        return false;
     }
 };

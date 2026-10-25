@@ -78,6 +78,7 @@
 // ============================================================================
 #include "fast_markov.hpp"
 #include "benson_mask.hpp"
+#include "huge_pages.hpp"
 #include <bit>
 #include <atomic>
 #include <immintrin.h>
@@ -208,7 +209,7 @@ struct ForwardSolve {
     };
     static_assert(sizeof(Bucket) == 64);
     struct Table {
-        std::vector<Bucket> b;
+        BigVec<Bucket> b; // huge pages asked for (huge_pages.hpp)
         u64 mask = 0; // bucket index mask
         int bits = 0; // log2 of the number of buckets
         void resize(int log2Entries) {
@@ -220,7 +221,7 @@ struct ForwardSolve {
             b.assign((size_t)1 << bits, Bucket{});
             mask = ((u64)1 << bits) - 1;
         }
-        void clear() { std::fill(b.begin(), b.end(), Bucket{}); }
+        void clear() { b.fill(Bucket{}); }
         // One vmovdqa each way, in asm: from intrinsics the compiler may (and does) split the copy
         // into two 8-byte moves, which another thread can see half done.
         static Entry load(const Entry &e) {
@@ -418,8 +419,15 @@ struct ForwardSolve {
     // The children of s (whose key is already on the line), in move order: each with its numbers
     // from the game's end, a repetition of the line (a draw), the table, the hook or (1, 1).
     // Symmetric twins of an earlier child are dropped. Returns how many.
+    // The table buckets of all children are fetched together before any is read (their cache misses
+    // overlap instead of coming one after another); the results do not change.
+    void prefetchKey(Key key) const {
+        u64 tag;
+        __builtin_prefetch(&tt->b[slot(key, tag)], 0, 1);
+    }
     int genKids(const St &s, const Codes &codes, Mask areaB, Mask areaW, Kid *kids) {
-        int n = 0;
+        int n = 0, np = 0;
+        int pending[C + 2]; // children still to look up in the table (and to ask the hook about)
         const Mask ban = bensonPrune ? areaB | areaW : 0;
         Fast::moves(s, [&](int mv, PlayResult r, const St &c0) {
             if (mv >= 0 && (ban >> mv & 1)) { stats.banned++; return true; }
@@ -451,11 +459,16 @@ struct ForwardSolve {
                 k.pn = INF, k.dn = 0, k.lean = it->second;
                 return true;
             }
-            if (find(k.key, k.pn, k.dn)) return true;
-            k.pn = k.dn = 1;
-            if (adjudicate && !lazy) adjudicated(c, cb, cw, k.pn, k.dn);
+            prefetchKey(k.key);
+            pending[np++] = n - 1;
             return true;
         });
+        for (int t = 0; t < np; t++) {
+            Kid &k = kids[pending[t]];
+            if (find(k.key, k.pn, k.dn)) continue;
+            k.pn = k.dn = 1;
+            if (adjudicate && !lazy) adjudicated(k.s, k.areaB, k.areaW, k.pn, k.dn);
+        }
         for (int i = 1; i < n; i++) // into move order (insertion sort, at most C + 1 children)
             for (int j = i; j > 0 && kids[j].rank < kids[j - 1].rank; j--) std::swap(kids[j], kids[j - 1]);
         return n;

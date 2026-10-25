@@ -95,6 +95,8 @@ struct WallBound {
         int regionOf[C];     // board cell -> table region cell, -1 in the wall rows
         Mask wallArea = 0;   // board cells under the wall
         int extra = 0;       // (TM - D) * TN: frame points minus outside points
+        bool rows = false;   // every table row is a run of consecutive board cells: copied by shifts
+        int rowStart[Tbl::RC / TN];
         const char *name = "";
     };
     std::vector<Placement> places;
@@ -129,6 +131,9 @@ struct WallBound {
             }
             for (int i = 0; i < C; i++)
                 if (p.regionOf[i] < 0) p.wallArea |= (Mask)1 << i;
+            p.rows = true;
+            for (int t = 0; t < Tbl::RC; t++) p.rows = p.rows && p.cellOf[t] == p.cellOf[t - t % TN] + t % TN;
+            for (int r = 0; r < Tbl::RC / TN; r++) p.rowStart[r] = p.cellOf[r * TN];
             places.push_back(p);
         };
         if (TM >= 3 && TM <= M + 1 && TN == N) {
@@ -157,11 +162,17 @@ struct WallBound {
         int best = -C;
         for (const Placement &p : places) {
             unsigned long long tb = 0, tw = 0;
-            for (int t = 0; t < Tbl::RC; t++) {
-                int cell = p.cellOf[t];
-                if (mine >> cell & 1) tb |= 1ULL << t;
-                else if (theirs >> cell & 1) tw |= 1ULL << t;
-            }
+            if (p.rows) {
+                constexpr unsigned long long ROW = (1ULL << TN) - 1;
+                for (int r = 0; r < Tbl::RC / TN; r++)
+                    tb |= ((unsigned long long)(mine >> p.rowStart[r]) & ROW) << (r * TN),
+                    tw |= ((unsigned long long)(theirs >> p.rowStart[r]) & ROW) << (r * TN);
+            } else
+                for (int t = 0; t < Tbl::RC; t++) {
+                    int cell = p.cellOf[t];
+                    if (mine >> cell & 1) tb |= 1ULL << t;
+                    else if (theirs >> cell & 1) tw |= 1ULL << t;
+                }
             unsigned long long twf = tw | Tbl::WALL, e = Tbl::FULL & ~(tb | twf);
             const unsigned long long cut = tb & ~Tbl::withLiberty(tb, e); // chains that lived off the wall rows
             tb &= ~cut;

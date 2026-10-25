@@ -103,7 +103,7 @@ int main(int argc, char **argv) {
         if (passPath)
             printf("  living states left without a depth: %llu %s\n", lo.passUnassigned, lo.passUnassigned ? "*** ERROR ***" : "(OK)");
         if (dumpPath && lo.dump(dumpPath)) printf("dumped to %s (%.1f MB packed)\n", dumpPath, lo.packedBytes() / 1e6);
-    if (dumpPath && !lo.pres.empty()) {
+    if (dumpPath && lo.havePacked()) {
         unsigned long long bad = lo.checkPacked();
         printf("  packed table vs the solved one, every state: %llu differ %s\n", bad, bad ? "*** MISMATCH ***" : "(OK)");
         if (bad) return 1;
@@ -183,7 +183,7 @@ int main(int argc, char **argv) {
         if ((dumped = lo.dump(dumpPath))) printf("dumped to %s (%.1f MB packed)\n", dumpPath, lo.packedBytes() / 1e6);
         else dumpFailed = true, printf("*** the dump to %s FAILED ***\n", dumpPath);
     }
-    if (dumpPath && !lo.pres.empty()) {
+    if (dumpPath && lo.havePacked()) {
         unsigned long long bad = lo.checkPacked();
         printf("  packed table vs the solved one, every state: %llu differ %s\n", bad, bad ? "*** MISMATCH ***" : "(OK)");
         if (bad) return 1;

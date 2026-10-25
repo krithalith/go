@@ -45,6 +45,7 @@
 #include <algorithm>
 #include <vector>
 #include <immintrin.h>
+#include "huge_pages.hpp"
 #ifdef _OPENMP
 #include <omp.h>
 #include <utility>
@@ -176,11 +177,14 @@ struct WallTable {
     static void stoneMoves(u64 own, u64 opp, int ko, F &&f) {
         u64 e = FULL & ~(own | opp), cand = e & REGION;
         if (ko >= 0) cand &= ~(1ULL << ko);
+        const u64 dead0 = opp & ~withLiberty(opp, e); // (none in a real position)
         for (; cand; cand &= cand - 1) {
             u64 x = cand & -cand, own2 = own | x, e2 = e & ~x;
-            u64 dead = opp & ~withLiberty(opp, e2);
+            // Two shortcuts, same results: a move next to no opposing stone takes no liberty from
+            // any chain; a move with an empty neighbour is no suicide.
+            u64 dead = (nbr(x) & opp) ? opp & ~withLiberty(opp, e2) : dead0;
             u64 opp2 = opp & ~dead, e3 = e2 | dead;
-            if ((withLiberty(own2, e3) & x) == 0) continue; // suicide
+            if (!(nbr(x) & e2) && (withLiberty(own2, e3) & x) == 0) continue; // suicide
             int ko2 = -1;
             if (__builtin_popcountll(dead) == 1 && (nbr(x) & own) == 0 && __builtin_popcountll(nbr(x) & e3) == 1)
                 ko2 = __builtin_ctzll(dead);
@@ -501,8 +505,48 @@ struct WallTable {
         std::abort();
     }
 
+    // Memo (finished tables only, per thread): the values of recent lookups (kind 1) and of recent
+    // black-to-move positions (kind 2, a one-ply maximum, about a dozen lookups). The same region
+    // positions come back again and again in a search: siblings whose move lies outside the region,
+    // transpositions. Direct-mapped, a few hundred KB; it only saves work, the values are the table's.
+    struct Memo {
+        u32 b = 0, w = 0;
+        uint16_t id = 0;  // the table (objects of the same type: tests)
+        int8_t ko = 0;
+        uint8_t kind = 0; // 0 = empty
+        int v = 0;
+    };
+    static_assert(sizeof(Memo) == 16);
+#ifndef WALL_MEMO_BITS
+#define WALL_MEMO_BITS 14
+#endif
+    static constexpr int MEMOBITS = WALL_MEMO_BITS; // 2^14 entries of 16 bytes: 256 KB, about L2
+    static Memo *memoTable() {
+        thread_local std::vector<Memo> m(1u << MEMOBITS);
+        return m.data();
+    }
+    uint16_t memoId = 0; // set when the table becomes final (load, usePacked); 0 = no memo (values may still change)
+    static uint16_t nextMemoId() {
+        static std::atomic<unsigned> n{0};
+        return (uint16_t)(++n % 65535 + 1);
+    }
+    u64 memoSlot(u32 b, u32 w, int ko, unsigned kind) const { // Fibonacci hashing
+        const u64 h = ((u64)b << 32 | w) * 0x9E3779B97F4A7C15ULL ^ (u64)((ko + 2) | kind << 6 | (unsigned)memoId << 8) * 0xC2B2AE3D27D4EB4FULL;
+        return h >> (64 - MEMOBITS);
+    }
+    template <class Fn>
+    int memo(u32 b, u32 w, int ko, uint8_t kind, Fn &&compute) const {
+        if (!memoId) return compute();
+        Memo &e = memoTable()[memoSlot(b, w, ko, kind)];
+        if (e.kind == kind && e.b == b && e.w == w && e.ko == ko && e.id == memoId) return e.v;
+        const int v = compute();
+        e.b = b, e.w = w, e.ko = (int8_t)ko, e.kind = kind, e.id = memoId, e.v = v;
+        return v;
+    }
     int W(u64 b, u64 wf, int ko) const {
-        return packed ? packedGet((u32)(b & REGION), (u32)(wf & REGION), ko) : get(index((u32)(b & REGION), (u32)(wf & REGION), ko));
+        if (!packed) return get(index((u32)(b & REGION), (u32)(wf & REGION), ko));
+        const u32 rb = (u32)(b & REGION), rw = (u32)(wf & REGION);
+        return memo(rb, rw, ko, 1, [&] { return packedGet(rb, rw, ko); });
     }
     // Black to move: max over black's moves; stops once the value reaches `cut`.
     int evalB(u64 b, u64 wf, int ko, int cut, u64 &nLook) const {
@@ -518,9 +562,95 @@ struct WallTable {
         });
         return best;
     }
+    // The largest W value of n region states, looked up in stages: each lookup is a chain of
+    // dependent cache misses (offset, presX, blk, pval), so all the states take one step at a time,
+    // each step prefetching what the next one reads; the misses of different states overlap. The
+    // values are packedGet's exactly (and go through the memo like W's).
+    int packedMax(int n, const u32 *bs, const u32 *ws, const int *kos) const {
+        int best = 0, m = 0;
+        u32 b[RC + 1], w[RC + 1];
+        int ko[RC + 1], at[RC + 1];
+        u64 x[RC + 1], y[RC + 1];
+        Memo *mt = memoTable();
+        Memo *me[RC + 1];
+        for (int t = 0; t < n; t++) { // the memo first
+            Memo &e = mt[memoSlot(bs[t], ws[t], kos[t], 1)];
+            if (e.kind == 1 && e.b == bs[t] && e.w == ws[t] && e.ko == kos[t] && e.id == memoId) { best = std::max(best, e.v); continue; }
+            me[m] = &e, at[m] = t, b[m] = bs[t], w[m] = ws[t], ko[m] = kos[t];
+            canon(b[m], w[m], ko[m]);
+            __builtin_prefetch(&offset[b[m]]);
+            m++;
+        }
+        // x = the slot; then the presX pair (a ko state: its koDir bucket)
+        for (int t = 0; t < m; t++) {
+            x[t] = offset[b[t]] + _pext_u32(w[t], (u32)REGION & ~b[t]);
+            if (ko[t] >= 0) {
+                y[t] = (x[t] << 5 | (u64)ko[t]) >> koShift;
+                if (y[t] + 1 < koDir.size()) __builtin_prefetch(&koDir[y[t]]);
+            } else __builtin_prefetch(&presX[2 * (x[t] >> 12)]);
+        }
+        // y = the word's rank (or ~0: bottom); then its line. Ko states: looked up whole (rare).
+        int v[RC + 1];
+        for (int t = 0; t < m; t++) {
+            v[t] = -1;
+            if (ko[t] >= 0) { v[t] = koGet(x[t], ko[t]); continue; }
+            const u64 wi = x[t] >> 6, j = wi >> 6, pw = presX[2 * j];
+            if (!(pw >> (wi & 63) & 1)) { v[t] = 0; continue; }
+            y[t] = presX[2 * j + 1] + __builtin_popcountll(pw & ((1ULL << (wi & 63)) - 1));
+            __builtin_prefetch(&blk[8 * (y[t] / 7)]);
+        }
+        // the value's index; then its pval word
+        for (int t = 0; t < m; t++) {
+            if (v[t] >= 0) continue;
+            const u64 r = y[t], *line = &blk[8 * (r / 7)], wd = line[1 + r % 7], slot = x[t];
+            if (!(wd >> (slot & 63) & 1)) { v[t] = 0; continue; }
+            u64 i = line[0] + __builtin_popcountll(wd & ((1ULL << (slot & 63)) - 1));
+            for (u64 k = 0; k < r % 7; k++) i += __builtin_popcountll(line[1 + k]);
+            y[t] = i;
+            __builtin_prefetch(&pval[i / PER]);
+        }
+        for (int t = 0; t < m; t++) {
+            if (v[t] < 0) v[t] = pget(pval, y[t]);
+            const int u = at[t];
+            Memo &e = *me[t];
+            e.b = bs[u], e.w = ws[u], e.ko = (int8_t)kos[u], e.kind = 1, e.id = memoId, e.v = v[t];
+            best = std::max(best, v[t]);
+        }
+        return best;
+    }
+    // The largest W after one of black's stone moves, -1 if black has none: no pass, and the ko
+    // points as stoneMoves gives them (for the strip bounds, whose tables are ko master).
+    int bestStone(u64 b, u64 wf, int ko) const {
+        u32 bs[RC + 1], ws[RC + 1];
+        int kos[RC + 1], k = 0;
+        stoneMoves(b, wf, ko, [&](u64 b2, u64 w2, int ko2) {
+            bs[k] = (u32)(b2 & REGION), ws[k] = (u32)(w2 & REGION), kos[k] = ko2, k++;
+            return true;
+        });
+        if (!k) return -1;
+        if (packed) return packedMax(k, bs, ws, kos);
+        int best = 0;
+        for (int t = 0; t < k; t++) best = std::max(best, W(bs[t], ws[t], kos[t]));
+        return best;
+    }
     int blackToMove(u64 b, u64 wf, int ko) const {
-        u64 n = 0;
-        return evalB(b, wf, ko, top + 1, n);
+        auto compute = [&] {
+            u64 n = 0;
+            if (!packed) return evalB(b, wf, ko, top + 1, n);
+            // evalB's value (no cut: every move), the lookups in stages
+            int best = W(b, wf, -1); // pass
+            if (ko < 0) best = std::min(best, level(margin(b, wf)));
+            u32 bs[RC + 1], ws[RC + 1];
+            int kos[RC + 1], k = 0;
+            stoneMoves(b, wf, ko, [&](u64 b2, u64 w2, int ko2) {
+                if (PAINT && ko2 >= 0 && (nbr(b2 & ~b) & fill(w2, WALL))) ko2 = -1;
+                bs[k] = (u32)(b2 & REGION), ws[k] = (u32)(w2 & REGION), kos[k] = ko2, k++;
+                return true;
+            });
+            return std::max(best, packedMax(k, bs, ws, kos));
+        };
+        if ((b & ~REGION) != 0 || (wf & ~REGION) != WALL) return compute(); // the memo knows region bits only
+        return memo((u32)b, (u32)wf, ko, 2, compute);
     }
     // White to move: min over white's moves. rising: stop as soon as the result cannot exceed cur.
     // Contract tables (and KOMASTER plain ones): white is ko master. Under a ko white may play in the
@@ -850,65 +980,98 @@ struct WallTable {
     //         PACKED TABLE
     // -------------------------------
     // The form the tables are dumped and used in. Level 0 (the bottom: black dead, or the contract
-    // stone lost) is most states, and is not stored:
-    //   pres:  one bit per 64-slot word: has the word a board above the bottom (rank: presDir);
-    //   words: those words only, slot bits = board above the bottom (rank: wordBase, every 8 words);
+    // stone lost) is most states, and is not stored. In the dump (unchanged format):
+    //   pres:  one bit per 64-slot word: has the word a board above the bottom;
+    //   words: those words only, slot bits = board above the bottom;
     //   pval:  their levels, in slot order;
     //   koKey / kval: the ko states above the bottom, sorted by slot << 5 | ko point.
-    // Lookups need only offset[] besides these; no legality index, no dense values.
+    // In memory, laid out for few cache misses per lookup:
+    //   presX: for every pres word the pair (its bits, the number of words before it): 16 bytes;
+    //   blk:   the words, 7 per 64-byte line after a base (the number of living boards before the
+    //          line): blk[8 q] = base, blk[8 q + 1 + j] = word 7 q + j;
+    //   koDir: koDir[k] = the first ko state with key >> koShift >= k (about 8 keys per bucket).
+    // A lookup reads offset[b], one pair, one line and one pval word: four cache misses at most
+    // (a ko state: offset[b], koDir, a line or two of koKey, kval). Nothing else is needed.
     bool packed = false;
-    std::vector<u64> pres, presDir, words, wordBase, pval, koKey, kval;
-    u64 nAlive = 0;
+    std::vector<u64> presX, pval, koKey, kval, koDir;
+    BigArr blk;
+    u64 nWords = 0, nAlive = 0;
+    int koShift = 0;
+    bool havePacked() const { return !presX.empty(); }
+    u64 &wordRef(u64 r) { return blk[8 * (r / 7) + 1 + r % 7]; }
+    u64 wordAt(u64 r) const { return blk[8 * (r / 7) + 1 + r % 7]; }
     static int pget(const std::vector<u64> &v, u64 i) { return (int)(v[i / PER] >> (BITS * (i % PER)) & VMASK); }
     static void pput(std::vector<u64> &v, u64 i, int x) { // threads write different states of a word
         __atomic_fetch_or(&v[i / PER], (u64)x << (BITS * (i % PER)), __ATOMIC_RELAXED);
     }
+    // The ranks: presX's word counts, blk's bases, the ko directory; and huge pages for the arrays.
     void packedRanks() {
-        presDir.assign(pres.size() + 1, 0);
-        for (size_t i = 0; i < pres.size(); i++) presDir[i + 1] = presDir[i] + __builtin_popcountll(pres[i]);
-        wordBase.assign(words.size() / 8 + 2, 0);
         u64 c = 0;
-        for (size_t i = 0; i < words.size(); i++) {
-            if (i % 8 == 0) wordBase[i / 8] = c;
-            c += __builtin_popcountll(words[i]);
+        for (size_t j = 0; j < presX.size() / 2; j++) presX[2 * j + 1] = c, c += __builtin_popcountll(presX[2 * j]);
+        if (c != nWords) { fprintf(stderr, "WallTable: packed table inconsistent (%llu words, %llu expected)\n", c, nWords); std::abort(); }
+        c = 0;
+        for (u64 q = 0; 7 * q < nWords; q++) {
+            blk[8 * q] = c;
+            for (u64 j = 0; j < 7 && 7 * q + j < nWords; j++) c += __builtin_popcountll(blk[8 * q + 1 + j]);
         }
-        wordBase[(words.size() + 7) / 8] = c;
+        koShift = 0;
+        koDir.clear();
+        if (!koKey.empty()) {
+            const u64 want = koKey.size() / 8 + 1;
+            while ((koKey.back() >> koShift) + 1 > want) koShift++;
+            const u64 nb = (koKey.back() >> koShift) + 2;
+            koDir.assign(nb + 1, 0);
+            u64 i = 0;
+            for (u64 k = 0; k <= nb; k++) {
+                while (i < koKey.size() && (koKey[i] >> koShift) < k) i++;
+                koDir[k] = i;
+            }
+        }
+        for (auto *v : {&offset, &presX, &pval, &koKey, &kval, &koDir}) adviseHuge(v->data(), v->size() * 8);
+    }
+    int slotGet(u64 slot) const { // the level of a non-ko slot
+        const u64 wi = slot >> 6, j = wi >> 6, pw = presX[2 * j];
+        if (!(pw >> (wi & 63) & 1)) return 0;
+        const u64 r = presX[2 * j + 1] + __builtin_popcountll(pw & ((1ULL << (wi & 63)) - 1));
+        const u64 *line = &blk[8 * (r / 7)];
+        const u64 wd = line[1 + r % 7];
+        if (!(wd >> (slot & 63) & 1)) return 0;
+        u64 i = line[0] + __builtin_popcountll(wd & ((1ULL << (slot & 63)) - 1));
+        for (u64 k = 0; k < r % 7; k++) i += __builtin_popcountll(line[1 + k]);
+        return pget(pval, i);
+    }
+    int koGet(u64 slot, int ko) const {
+        const u64 key = slot << 5 | (u64)ko, k = key >> koShift;
+        if (k + 1 >= koDir.size()) return 0;
+        const auto lo = koKey.begin() + (long long)koDir[k], hi = koKey.begin() + (long long)koDir[k + 1];
+        const auto it = std::lower_bound(lo, hi, key);
+        return it != hi && *it == key ? pget(kval, (u64)(it - koKey.begin())) : 0;
     }
     int packedGet(u32 b, u32 w, int ko) const {
         canon(b, w, ko);
         const u64 slot = offset[b] + _pext_u32(w, (u32)REGION & ~b);
-        if (ko >= 0) {
-            const u64 key = slot << 5 | (u64)ko;
-            auto it       = std::lower_bound(koKey.begin(), koKey.end(), key);
-            return it != koKey.end() && *it == key ? pget(kval, it - koKey.begin()) : 0;
-        }
-        const u64 wi = slot >> 6, pw = pres[wi >> 6], below = (1ULL << (wi & 63)) - 1;
-        if (!(pw >> (wi & 63) & 1)) return 0;
-        const u64 r = presDir[wi >> 6] + __builtin_popcountll(pw & below), wd = words[r];
-        if (!(wd >> (slot & 63) & 1)) return 0;
-        u64 i = wordBase[r / 8] + __builtin_popcountll(wd & ((1ULL << (slot & 63)) - 1));
-        for (u64 k = r & ~7ULL; k < r; k++) i += __builtin_popcountll(words[k]);
-        return pget(pval, i);
+        return ko >= 0 ? koGet(slot, ko) : slotGet(slot);
     }
     // Dense values (after a solve) -> packed. Keeps the dense table.
     void pack() {
         const long long nb = 1LL << RC;
-        const u64 nWords   = offset[nb] / 64 + 1;
-        pres.assign(nWords / 64 + 1, 0);
+        const u64 n64      = offset[nb] / 64 + 1; // 64-slot words
+        presX.assign(2 * (n64 / 64 + 1), 0);
         // Pass 1: which words have a living board; how many living boards each black mask has.
         std::vector<u64> alive(nb + 1, 0);
         walkMasks([&](u32 b, u32 w, u64 bi, bool, u64 &n) {
             if (!get(bi)) return;
             const u64 slot = offset[b] + _pext_u32(w, (u32)REGION & ~b);
-            __atomic_fetch_or(&pres[slot >> 12], 1ULL << (slot >> 6 & 63), __ATOMIC_RELAXED);
+            __atomic_fetch_or(&presX[2 * (slot >> 12)], 1ULL << (slot >> 6 & 63), __ATOMIC_RELAXED);
             n++;
         }, alive);
         u64 run = 0;
         for (long long b = 0; b <= nb; b++) { u64 x = alive[b]; alive[b] = run, run += x; }
         nAlive = run;
-        presDir.assign(pres.size() + 1, 0);
-        for (size_t i = 0; i < pres.size(); i++) presDir[i + 1] = presDir[i] + __builtin_popcountll(pres[i]);
-        words.assign(presDir.back(), 0);
+        u64 nw = 0;
+        for (size_t j = 0; j < presX.size() / 2; j++) presX[2 * j + 1] = nw, nw += __builtin_popcountll(presX[2 * j]);
+        nWords = nw;
+        blk.assign(8 * (nWords / 7 + 1));
         pval.assign(nAlive / PER + 1, 0);
         // Pass 2: the word bits and the values, in slot order (masks are in slot order).
         std::vector<u64> none(nb + 1, 0);
@@ -916,11 +1079,10 @@ struct WallTable {
             const int v = get(bi);
             if (!v) return;
             const u64 slot = offset[b] + _pext_u32(w, (u32)REGION & ~b), wi = slot >> 6;
-            const u64 r = presDir[wi >> 6] + __builtin_popcountll(pres[wi >> 6] & ((1ULL << (wi & 63)) - 1));
-            __atomic_fetch_or(&words[r], 1ULL << (slot & 63), __ATOMIC_RELAXED);
+            const u64 r = presX[2 * (wi >> 6) + 1] + __builtin_popcountll(presX[2 * (wi >> 6)] & ((1ULL << (wi & 63)) - 1));
+            __atomic_fetch_or(&wordRef(r), 1ULL << (slot & 63), __ATOMIC_RELAXED);
             pput(pval, alive[b] + n++, v);
         }, none);
-        packedRanks();
         // Ko states above the bottom: counted per mask, then written in key order (slot order, then
         // ko point), so no sorting.
         std::vector<u64> kos(nb + 1, 0);
@@ -937,6 +1099,7 @@ struct WallTable {
                 if (v) koKey[kos[b] + n] = slot << 5 | (u64)k, pput(kval, kos[b] + n, v), n++;
             }
         }, none);
+        packedRanks();
     }
     // Every state looked up in the packed table, against the dense one: the number that differ.
     u64 checkPacked() const {
@@ -958,7 +1121,7 @@ struct WallTable {
     // After a solve in memory: pack, and look up in the packed table from now on (as from a dump).
     void usePacked() {
         pack();
-        packed = true;
+        packed = true, memoId = nextMemoId();
         val.clear(), val.shrink_to_fit();
     }
     // Packed -> dense values and the full index (for the generator's own uses of a dumped table).
@@ -972,11 +1135,10 @@ struct WallTable {
                 put(index(b, w, k), packedGet(b, w, k));
             }
         });
-        packed = false;
+        packed = false, memoId = 0; // the values may change again: no memo
     }
     size_t packedBytes() const {
-        return (pres.size() + presDir.size() + words.size() + wordBase.size() + pval.size() + koKey.size() + kval.size()) * 8 +
-               offset.size() * 8;
+        return (presX.size() + blk.size() + pval.size() + koKey.size() + kval.size() + koDir.size() + offset.size()) * 8;
     }
 
     // Dump (packed): 64-byte header ("WALLPAK1", u32 M, N, bits, thresholds, u64 living boards,
@@ -988,15 +1150,26 @@ struct WallTable {
     struct DumpHeader { char magic[8]; u32 m, n, bits, nt; u64 nAlive, nWords, nKoAlive, tag; };
     static_assert(sizeof(DumpHeader) == 56);
     bool dump(const char *path) {
-        if (!packed && pres.empty()) pack();
+        if (!packed && !havePacked()) pack();
         FILE *f = fopen(path, "wb");
         if (!f) { perror(path); return false; }
         DumpHeader h = {{'W', 'A', 'L', 'L', 'P', 'A', 'K', '1'}, (u32)M, (u32)N, (u32)BITS, (u32)thresholds.size(), nAlive,
-                        words.size(), koKey.size(), CONTRACT_TAG};
+                        nWords, koKey.size(), CONTRACT_TAG};
         auto put = [&](const std::vector<u64> &v) { return fwrite(v.data(), 8, v.size(), f) == v.size(); };
+        // pres and words from the in-memory layout, in pieces
+        auto putFrom = [&](u64 n, auto &&at) {
+            std::vector<u64> buf;
+            for (u64 i = 0; i < n;) {
+                buf.clear();
+                for (; i < n && buf.size() < (1u << 20); i++) buf.push_back(at(i));
+                if (fwrite(buf.data(), 8, buf.size(), f) != buf.size()) return false;
+            }
+            return true;
+        };
         bool ok = fwrite(&h, sizeof h, 1, f) == 1 &&
-                  fwrite(thresholds.data(), sizeof(float), thresholds.size(), f) == thresholds.size() && put(pres) &&
-                  put(words) && put(pval) && put(koKey) && put(kval);
+                  fwrite(thresholds.data(), sizeof(float), thresholds.size(), f) == thresholds.size() &&
+                  putFrom(presX.size() / 2, [&](u64 j) { return presX[2 * j]; }) && putFrom(nWords, [&](u64 r) { return wordAt(r); }) &&
+                  put(pval) && put(koKey) && put(kval);
         if (!ok) perror(path);
         fclose(f);
         return ok;
@@ -1010,15 +1183,28 @@ struct WallTable {
         bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, "WALLPAK1", 8) && h.m == (u32)M && h.n == (u32)N &&
                   h.bits == (u32)BITS && h.nt <= VMASK && h.tag == CONTRACT_TAG;
         auto get = [&](std::vector<u64> &v, u64 n) { v.resize(n); return fread(v.data(), 8, n, f) == n; };
+        // pres and words into the in-memory layout, in pieces
+        auto getInto = [&](u64 n, auto &&at) {
+            std::vector<u64> buf(1u << 20);
+            for (u64 i = 0; i < n;) {
+                const u64 k = std::min<u64>(n - i, buf.size());
+                if (fread(buf.data(), 8, k, f) != k) return false;
+                for (u64 t = 0; t < k; t++, i++) at(i) = buf[t];
+            }
+            return true;
+        };
         if (ok) {
-            thresholds.resize(h.nt), top = (int)h.nt, nAlive = h.nAlive;
-            ok = fread(thresholds.data(), sizeof(float), h.nt, f) == h.nt && get(pres, (slots / 64 + 1) / 64 + 1) &&
-                 get(words, h.nWords) && get(pval, h.nAlive / PER + 1) && get(koKey, h.nKoAlive) && get(kval, h.nKoAlive / PER + 1);
+            thresholds.resize(h.nt), top = (int)h.nt, nAlive = h.nAlive, nWords = h.nWords;
+            const u64 nPres = (slots / 64 + 1) / 64 + 1;
+            presX.assign(2 * nPres, 0), blk.assign(8 * (nWords / 7 + 1));
+            ok = fread(thresholds.data(), sizeof(float), h.nt, f) == h.nt && getInto(nPres, [&](u64 j) -> u64 & { return presX[2 * j]; }) &&
+                 getInto(nWords, [&](u64 r) -> u64 & { return wordRef(r); }) && get(pval, h.nAlive / PER + 1) && get(koKey, h.nKoAlive) &&
+                 get(kval, h.nKoAlive / PER + 1);
             ok = ok && fgetc(f) == EOF;
         }
         if (!ok) fprintf(stderr, "%s: not a packed table for this board / bit width / contract stone, or truncated\n", path);
         fclose(f);
-        if (ok) packedRanks(), packed = true;
+        if (ok) packedRanks(), packed = true, memoId = nextMemoId();
         return ok;
     }
 };

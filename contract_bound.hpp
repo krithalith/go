@@ -220,9 +220,13 @@ private:
         }
         // The region player to move: one stone in A (B then has no ko) or one in B. No pass. The moves
         // are tried here: the tables hold the opponent to move only.
+        // Decided by the best stone in a strip (margins rise with levels); with `why` the moves are
+        // gone through again to show one that does it.
         const int mb0 = Bt::regionMargin(tb.W(bb, bw, -1));
-        bool yes      = false;
-        A::stoneMoves(ab, aw, koA, [&](u64 b2, u64 w2, int ko2) {
+        const int lA  = ta.bestStone(ab, aw, koA);
+        bool yes      = lA > 0 && A::regionMargin(lA) + mb0 > target; // 0: c lost
+        if (yes && !why) return true;
+        if (yes) A::stoneMoves(ab, aw, koA, [&](u64 b2, u64 w2, int ko2) {
             const int l = ta.W(b2, w2, ko2);
             yes         = l > 0 && A::regionMargin(l) + mb0 > target; // l = 0: c lost
             if (yes && why) {
@@ -236,7 +240,10 @@ private:
         if (yes) return true;
         const int la0 = ta.W(ab, aw, -1);
         if (la0 == 0 || A::regionMargin(la0) + maxB <= target) return false;
-        Bt::stoneMoves(bb, bw, koB, [&](u64 b2, u64 w2, int ko2) {
+        const int lB = tb.bestStone(bb, bw, koB);
+        yes          = lB >= 0 && A::regionMargin(la0) + Bt::regionMargin(lB) > target;
+        if (yes && !why) return true;
+        if (yes) Bt::stoneMoves(bb, bw, koB, [&](u64 b2, u64 w2, int ko2) {
             const int lb = tb.W(b2, w2, ko2);
             yes          = A::regionMargin(la0) + Bt::regionMargin(lb) > target;
             if (yes && why) {

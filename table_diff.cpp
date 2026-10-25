@@ -23,15 +23,7 @@ constexpr int L = 64; // levels (6 bits)
 
 // Value of a non-ko slot: 0 (the bottom) when the board is not stored.
 template <class T>
-static int slotValue(const T &t, unsigned long long slot) {
-    const unsigned long long wi = slot >> 6, pw = t.pres[wi >> 6], below = (1ULL << (wi & 63)) - 1;
-    if (!(pw >> (wi & 63) & 1)) return 0;
-    const unsigned long long r = t.presDir[wi >> 6] + __builtin_popcountll(pw & below), wd = t.words[r];
-    if (!(wd >> (slot & 63) & 1)) return 0;
-    unsigned long long i = t.wordBase[r / 8] + __builtin_popcountll(wd & ((1ULL << (slot & 63)) - 1));
-    for (unsigned long long k = r & ~7ULL; k < r; k++) i += __builtin_popcountll(t.words[k]);
-    return t.pget(t.pval, i);
-}
+static int slotValue(const T &t, unsigned long long slot) { return t.slotGet(slot); }
 
 int main(int argc, char **argv) {
     setvbuf(stdout, nullptr, _IOLBF, 0);
