@@ -36,8 +36,8 @@ struct SplitBound {
     using St   = typename Fast::St;
     using Mask = typename Fast::Mask;
     using u64  = unsigned long long;
-    using TA   = WallTable<RA + 2, W, 6, -1, 0, WALLPAINT, 1>;
-    using TB   = WallTable<RB + 2, W, 6, -1, 0, WALLPAINT, 1>;
+    using TA   = WallTable<RA + 2, W, 6, -1, 0, 1>;
+    using TB   = WallTable<RB + 2, W, 6, -1, 0, 1>;
     const TA *ta = nullptr; // the tables (owned by the plain-table adjudicators)
     const TB *tb = nullptr;
 

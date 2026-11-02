@@ -69,12 +69,12 @@ struct JobSolve {
 
     struct Node {
         St s;
-        Mask areaB = 0, areaW = 0;
         Key key = 0;
         int parent = -1, depth = 0, mv = -2;
         int first = -1, nkids = 0; // children: nodes[first, first + nkids)
         u32 pn = 1, dn = 1;
         int lean = CLEAN;
+        u32 proofRank = F::NORANK; // proven: its proof's rank (forward_solve.hpp)
         u64 work = 0;   // nodes expanded below (running jobs are charged their budget meanwhile)
         int running = 0; // jobs running below
         int open = 0;    // unsettled leaves below
@@ -98,7 +98,6 @@ struct JobSolve {
         base.stats  = typename F::Stats{};
         if (base.tt->b.empty()) base.tt->resize(22);
         else base.tt->clear();
-        base.bensonAreas = base.bensonAreas || base.bensonPrune;
         planner.configureFrom(base);
         planner.verbose = false;
         t0 = std::chrono::steady_clock::now(), lastPrint = 0, totalNodes = 0, jobsRun = expanded = 0;
@@ -106,9 +105,7 @@ struct JobSolve {
 
         nodes.clear();
         Node r;
-        r.s     = base.bensonPrune ? F::cleanBoth(start) : start;
-        r.areaB = base.bensonAreas ? F::Benson::area(r.s.b) : 0;
-        r.areaW = base.bensonAreas ? F::Benson::area(r.s.w) : 0;
+        r.s     = start;
         r.key   = F::keyOf(r.s, F::codesOf(r.s));
         nodes.push_back(r);
         update(0);
@@ -127,6 +124,7 @@ struct JobSolve {
         for (auto &t : th) pthread_create(&t, &attr, [](void *self) -> void * { ((JobSolve *)self)->worker(); return nullptr; }, this);
         for (auto &t : th) pthread_join(t, nullptr);
 
+        planner.flushProofs();
         add(base.stats, planner.stats); // the workers added theirs
         base.stats.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         if (verbose) printTree();
@@ -186,8 +184,16 @@ private:
                 v.lean = orNode ? lean : leanBest < 0 ? CLEAN : leanBest;
                 if (v.pn == 0) v.lean = CLEAN;
                 if (v.dn == 0 && v.lean >= v.depth) v.lean = CLEAN; // a final disproof
+                if (!wasSettled && v.pn == 0) {
+                    const int first = v.first;
+                    v.proofRank = F::rankOfProof(orNode, v.nkids, [&](int k) {
+                        return std::pair<u32, u32>{nodes[first + k].pn, nodes[first + k].proofRank};
+                    });
+                    if (v.proofRank >= F::NORANK) planner.stats.unranked++;
+                    if (v.key) planner.record(v.key, v.proofRank);
+                }
                 if (!wasSettled && v.key && (v.pn == 0 || (v.dn == 0 && v.lean == CLEAN)))
-                    planner.store(v.key, v.pn, v.dn, v.work);
+                    planner.store(v.key, v.pn, v.dn, v.work, v.proofRank);
             } else {
                 v.running = v.busy;
                 v.open    = !settled(j);
@@ -206,14 +212,14 @@ private:
         for (size_t d = 0; d < path.size(); d++) planner.line[path[d]] = (int)d;
         const Node p = nodes[i];
         Kid kids[C + 1];
-        const int n = planner.genKids(p.s, F::codesOf(p.s), p.areaB, p.areaW, kids);
+        const int n = planner.genKids(p.s, F::codesOf(p.s), kids);
         nodes[i].first = (int)nodes.size(), nodes[i].nkids = n;
         for (int k = 0; k < n; k++) {
             Node c;
             c.s = kids[k].s;
-            c.areaB = kids[k].areaB, c.areaW = kids[k].areaW, c.key = kids[k].key;
+            c.key = kids[k].key;
             c.parent = i, c.depth = p.depth + 1, c.mv = kids[k].mv;
-            c.pn = kids[k].pn, c.dn = kids[k].dn, c.lean = kids[k].lean;
+            c.pn = kids[k].pn, c.dn = kids[k].dn, c.lean = kids[k].lean, c.proofRank = kids[k].proofRank;
             c.open = c.free = !(c.pn == 0 || c.dn == 0);
             nodes.push_back(c);
         }
@@ -296,7 +302,9 @@ private:
         for (int k = nodes[i].first; k < nodes[i].first + nodes[i].nkids; k++) {
             Node &c = nodes[k];
             if (c.nkids) refreshKids(k);
-            else if (!c.busy && !settled(k) && c.key) planner.find(c.key, c.pn, c.dn);
+            else if (!c.busy && !settled(k) && c.key) {
+                planner.find(c.key, c.pn, c.dn, &c.proofRank);
+            }
         }
         if (nodes[i].nkids) update(nodes[i].first); // (update climbs from one child; the rest are leaves or done)
     }
@@ -329,12 +337,12 @@ private:
                 continue;
             }
             const u64 n0 = f.stats.nodes;
-            Res r        = f.job(leaf.s, F::codesOf(leaf.s), leaf.areaB, leaf.areaW, leaf.key, path, jobNodes, thPn, thDn);
+            Res r        = f.job(leaf.s, F::codesOf(leaf.s), leaf.key, path, jobNodes, thPn, thDn);
             const u64 w  = f.stats.nodes - n0;
             std::lock_guard<std::mutex> g(mu);
             Node &v = nodes[j];
             v.busy = false;
-            if (!v.nkids) v.pn = r.pn, v.dn = r.dn, v.lean = r.lean;
+            if (!v.nkids) v.pn = r.pn, v.dn = r.dn, v.lean = r.lean, v.proofRank = r.proofRank;
             else refreshKids(j); // split while the job ran: its numbers come from its children
             addWork(j, (long long)w - (long long)jobNodes);
             totalNodes += w, jobsRun++;
@@ -349,9 +357,9 @@ private:
     }
     static void add(typename F::Stats &a, const typename F::Stats &b) {
         a.nodes += b.nodes, a.children += b.children, a.adjudicated += b.adjudicated, a.adjCalls += b.adjCalls;
-        a.visits += b.visits, a.repetitions += b.repetitions, a.twins += b.twins, a.banned += b.banned;
-        a.cleaned += b.cleaned, a.lineDisproofs += b.lineDisproofs, a.proofs += b.proofs, a.disproofs += b.disproofs;
-        a.entries += b.entries, a.evicted += b.evicted, a.finalsLost += b.finalsLost;
+        a.repetitions += b.repetitions, a.twins += b.twins;
+        a.lineDisproofs += b.lineDisproofs, a.proofs += b.proofs, a.disproofs += b.disproofs;
+        a.entries += b.entries, a.evicted += b.evicted, a.finalsLost += b.finalsLost, a.unranked += b.unranked;
         a.verified += b.verified, a.violations += b.violations, a.maxDepth = std::max(a.maxDepth, b.maxDepth);
     }
 

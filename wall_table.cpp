@@ -81,7 +81,7 @@ int main(int argc, char **argv) {
         }
         else { fprintf(stderr, "unknown option %s\n", argv[i]); return 2; }
     }
-    using T = WallTable<RM, RN, BITS, CCOL, CTIER, WALLPAINT, (CCOL >= 0 ? -1 : WALLKOMASTER)>;
+    using T = WallTable<RM, RN, BITS, CCOL, CTIER, (CCOL >= 0 ? -1 : WALLKOMASTER)>;
     if (CCOL >= 0 && (upper || life || !coarse.empty())) { fprintf(stderr, "-u, -L, -P and -q are for plain tables\n"); return 2; }
     printf("WallTable %dx%d: %dx%d region above a white wall, white to move%s", RM, RN, RM - 2, RN,
            T::NG == 2 ? ", modulo mirror" : "");

@@ -60,11 +60,7 @@
 #include <omp.h>
 #include <utility>
 #endif
-#ifndef WALLPAINT
-#define WALLPAINT 0
-#endif
-
-// PAINT: two pessimistic rules for black at the wall group (the wall and every white stone
+// Painting (every wall table): two pessimistic rules for black at the wall group (the wall and every white stone
 // connected to it), which make the bound provable by copying black's table strategy into the real
 // game (see wall_bound.hpp):
 //   - a black chain that white captures next to the wall group leaves no empty points: they become
@@ -75,7 +71,7 @@
 // with KOM_ = 1 is what the two-strip cuts (split_bound.hpp) need, and is still a plain table.
 // FR_: frame rows. 2 = a wall table (the wall row and the empty row behind it); 0 = the full board,
 // no frame: the region is the whole board and the table is the game itself.
-template <int M_, int N_, int BITS_ = 6, int CT_ = -1, int TIER_ = 0, int PAINT_ = WALLPAINT, int KOM_ = -1, int FR_ = 2>
+template <int M_, int N_, int BITS_ = 6, int CT_ = -1, int TIER_ = 0, int KOM_ = -1, int FR_ = 2>
 struct WallTable {
     using u64 = unsigned long long;
     using u32 = uint32_t;
@@ -87,7 +83,7 @@ struct WallTable {
     static_assert(M >= 1 && N >= 1 && C <= 64 && RC <= 30, "WallTable: board must fit 64 bits, region 30");
     // Contract stone (see the top of the file): column CT (-1: none), tier 0 or 2.
     static constexpr int CT = CT_, TIER = TIER_;
-    static constexpr bool PAINT = PAINT_ != 0;
+    static constexpr bool PAINT = FR == 2; // (no wall, nothing to paint: the full board)
     static constexpr bool KOMASTER = KOM_ < 0 ? CT_ >= 0 : KOM_ != 0;
     static_assert(CT < N && (CT < 0 || TIER == 0 || TIER == 2), "WallTable: contract column / tier");
     static_assert(CT < 0 || KOMASTER, "WallTable: contract tables are ko master");
@@ -1322,4 +1318,4 @@ struct WallTable {
 // By the colour swap (black <-> white, the player to move too, komi negated), white's guaranteed
 // margin in a state is black's in the swapped state: so this one table gives both bounds.
 template <int M, int N, int BITS = 6>
-using BoardTable = WallTable<M, N, BITS, -1, 0, 0, 0, 0>;
+using BoardTable = WallTable<M, N, BITS, -1, 0, 0, 0>;

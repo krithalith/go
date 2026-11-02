@@ -15,15 +15,10 @@
 //         >=  region margin in the table  -  (points outside the region)
 //
 // (checked exhaustively against full solutions on small boards with
-// wall_validate / wall_bound_check). With PAINTED tables (-DWALLPAINT=1, see
-// wall_table.hpp) the cut-off chains are painted white instead of dropped, and
-// the bound is proven, see PROOF below. The table stores the
+// wall_bound_check). The tables are PAINTED (wall_table.hpp): the cut-off chains
+// are painted white instead of dropped, and the bound is proven, see PROOF below. The table stores the
 // wall-owner-to-move states; when the region player is to move the value is one
 // ply of maximum over it.
-//
-// Optional Benson bonus: every point of the region player's unconditionally
-// alive area that lies outside the region is counted for the opponent by the
-// table but belongs to the region player for good, so it adds 2 to the bound.
 //
 // A table for a TM x TN board (region (TM-2) x TN) fits every side of an M x N
 // board whose length is TN (bottom and top if TN == N, left and right if
@@ -75,7 +70,6 @@
 // ============================================================================
 #include "fast_markov.hpp"
 #include "wall_table.hpp"
-#include "benson_mask.hpp"
 #include <algorithm>
 #include <bit>
 #include <chrono>
@@ -84,7 +78,7 @@
 
 template <int TM, int TN, int M, int N, float Komi, int KM = 0>
 struct WallBound {
-    using Tbl  = WallTable<TM, TN, 6, -1, 0, WALLPAINT, KM>;
+    using Tbl  = WallTable<TM, TN, 6, -1, 0, KM>;
     using Fast = FastMarkov<M, N, Komi>;
     using St   = typename Fast::St;
     using Mask = typename Fast::Mask;
@@ -94,7 +88,6 @@ struct WallBound {
     struct Placement {
         int cellOf[Tbl::RC]; // table region cell -> board cell
         int regionOf[C];     // board cell -> table region cell, -1 outside the region
-        Mask wallArea = 0;   // board cells under the wall
         int over = 0;        // TM - D: rows the table board has beyond the board's own (overhang > 0)
         bool rows = false;   // every table row is a run of consecutive board cells: copied by shifts
         int rowStart[Tbl::RC / TN];
@@ -130,8 +123,6 @@ struct WallBound {
                 p.cellOf[t]       = cell;
                 p.regionOf[cell] = t;
             }
-            for (int i = 0; i < C; i++)
-                if (p.regionOf[i] < 0) p.wallArea |= (Mask)1 << i;
             p.rows = true;
             for (int t = 0; t < Tbl::RC; t++) p.rows = p.rows && p.cellOf[t] == p.cellOf[t - t % TN] + t % TN;
             for (int r = 0; r < Tbl::RC / TN; r++) p.rowStart[r] = p.cellOf[r * TN];
@@ -156,9 +147,8 @@ struct WallBound {
         return !places.empty();
     }
 
-    // The best lower bound on colour's margin over all placements. safe: colour's Benson area for
-    // the bonus (0 for none).
-    int bound(const St &s, int colour, Mask safe) const {
+    // The best lower bound on colour's margin over all placements.
+    int bound(const St &s, int colour) const {
         const Mask mine = colour == 1 ? s.b : s.w, theirs = colour == 1 ? s.w : s.b;
         int best = -C;
         for (const Placement &p : places) {
@@ -188,16 +178,14 @@ struct WallBound {
             }
             int lvl = s.player == colour ? tbl.blackToMove(tb, twf, ko) : tbl.W(tb, twf, ko);
             int m   = Tbl::regionMargin(lvl) - (C - Tbl::RC); // every point outside the region counted white
-            if (safe) m += 2 * std::popcount(safe & p.wallArea);
             best = std::max(best, m);
         }
         return best;
     }
-    // +1 = black wins, -1 = white wins, 0 = the table does not decide it. areaB / areaW: Benson areas
-    // for the bonus (0 for none).
-    int decide(const St &s, Mask areaB = 0, Mask areaW = 0) const {
-        if (bound(s, 1, areaB) > Komi) return 1;
-        if (bound(s, 2, areaW) > -Komi) return -1;
+    // +1 = black wins, -1 = white wins, 0 = the table does not decide it.
+    int decide(const St &s) const {
+        if (bound(s, 1) > Komi) return 1;
+        if (bound(s, 2) > -Komi) return -1;
         return 0;
     }
 };

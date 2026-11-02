@@ -3,7 +3,7 @@
 // must agree. Also reports how many states each kind of table decides.
 //   g++ -std=c++20 -O3 -march=native -fopenmp -DRM=5 -DRN=5 -DKOMI=2.5f wall_bound_check.cpp -o wbc
 //   ./wbc -r /data/go/auto [-O overhang-table-dump] [-k 20]
-// Without -r it solves the board densely first (small boards). -a adds the Benson bonus.
+// Without -r it solves the board densely first (small boards).
 #include "ref_retro_dense.hpp"
 #include "wall_bound.hpp"
 #include <cstdio>
@@ -27,16 +27,14 @@ int main(int argc, char **argv) {
     using St = D::St;
     std::string readPath;
     const char *overFile = nullptr;
-    bool bonus = false;
     long long stride = 1;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-r") && i + 1 < argc) readPath = argv[++i];
         else if (!strcmp(argv[i], "-O") && i + 1 < argc) overFile = argv[++i];
         else if (!strcmp(argv[i], "-k") && i + 1 < argc) stride = atoll(argv[++i]);
-        else if (!strcmp(argv[i], "-a")) bonus = true;
         else { fprintf(stderr, "unknown option %s\n", argv[i]); return 2; }
     }
-    printf("wall bound check %dx%d komi %.1f%s\n", RM, RN, KOMI, bonus ? ", with the Benson bonus" : "");
+    printf("wall bound check %dx%d komi %.1f\n", RM, RN, KOMI);
     D d;
     d.verbose = false;
     if (!readPath.empty()) {
@@ -59,14 +57,13 @@ int main(int argc, char **argv) {
     int shown = 0;
     auto tot = d.walkParallel([&](D::Mask b, D::Mask w, u64 bi, const u64 *koIdx, int nk, D::Acc &acc) {
         if (bi % (u64)stride) return;
-        const D::Mask ab = bonus ? BensonMask<RM, RN>::area(b) : 0, aw = bonus ? BensonMask<RM, RN>::area(w) : 0;
         auto one = [&](int player, int ko, u64 idx) {
             St s{b, w, ko, player};
             int c = d.get(idx), truth = D::pending(c) ? 0 : ((player == 1) == D::isWin(c)) ? 1 : -1;
-            int plain = useA ? wbA.decide(s, ab, aw) : 0;
-            if (!plain && useB) plain = wbB.decide(s, ab, aw);
-            int over = useC ? wbC.decide(s, ab, aw) : 0;
-            if (!over && useD) over = wbD.decide(s, ab, aw);
+            int plain = useA ? wbA.decide(s) : 0;
+            if (!plain && useB) plain = wbB.decide(s);
+            int over = useC ? wbC.decide(s) : 0;
+            if (!over && useD) over = wbD.decide(s);
             acc.a++;
             acc.b += plain != 0, acc.c += plain != 0 && plain != truth;
             acc.d += over != 0, acc.e += over != 0 && over != truth;

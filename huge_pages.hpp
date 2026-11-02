@@ -71,4 +71,5 @@ struct BigVec {
     const T &operator[](size_t i) const { return p[i]; }
     size_t size() const { return n; }
     bool empty() const { return n == 0; }
+    void release() { std::free(p), p = nullptr, n = 0; }
 };

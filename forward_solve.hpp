@@ -41,22 +41,6 @@
 //     never stored.
 // Proofs never lean on a repetition, so every proof is final.
 //
-// Benson pruning (bensonPrune, optional). No move inside either side's Benson
-// area, and after every stone move the opponent's stones inside the mover's
-// area are removed at once (they are dead and could otherwise never be
-// captured, so they would count for the opponent at the end -- the flaw of a
-// plain move ban). Only the mover's area can change: a pass changes nothing,
-// and the opponent's area depends only on the opponent's stones. A ko point
-// is never inside a Benson area, and no stone next to the ko stone is ever
-// removed, so the ko survives the cleanup. This is a different game graph
-// from FastMarkov's (it has no un-moves), assumed to have the same values;
-// verify checks exactly that.
-//
-// Benson areas (bensonAreas, or bensonPrune) are computed once per position
-// and passed down: a child keeps the opponent's area of its parent (the side
-// that did not move never changes its area) and computes only the mover's. The
-// adjudication hook gets both.
-//
 // Move order. All new children start at (1, 1), and ties go to the first
 // child, so the order decides the first try at every node and every later
 // tie. Children are tried centre to edge, pass last: higher lines first
@@ -71,13 +55,25 @@
 // is kept. Otherwise they would share one table entry but each count in the
 // sums, and the ones not searched would hold stale numbers.
 //
+// Proof ranks and proof records (for certificates, certificate.hpp). Every
+// proof gets a rank: one more than the least rank of the proven children
+// (prover to move) or the greatest (opponent to move), where a child that ends
+// the game or is adjudicated has rank 0 and a child proven in the table has the
+// rank its entry holds. With `proofs` set, every proof is also written out as
+// a record (key, rank). A position proven again (after the table lost it) gets
+// a record of its own, maybe with another rank. Every rank a table entry holds
+// is a record's, so every record is backed by children each with a record of
+// lower rank (or settled): taking for every key its LEAST recorded rank keeps
+// that true, and the records are a proof of every key in them, without cycles.
+// (The table alone is not: proofs found again after losses can lean on each
+// other in a cycle.) The certificate is the part the start needs.
+//
 // Hooks. adjudicate(state) may decide a position without search (+1 black
 // wins, -1 white wins, 0 unknown); it is asked once per new child. verify
 // (state), if set, returns the true result (+1 / 0 / -1) and every final
 // result and every adjudication is checked against it.
 // ============================================================================
 #include "fast_markov.hpp"
-#include "benson_mask.hpp"
 #include "huge_pages.hpp"
 #include <bit>
 #include <atomic>
@@ -93,6 +89,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
 #include <vector>
 
 template <int M_, int N_, float Komi_>
@@ -103,7 +100,6 @@ struct ForwardSolve {
     using Mask = typename Fast::Mask;
     using u64  = unsigned long long;
     using u32  = uint32_t;
-    using Benson = BensonMask<M, N>;
     // Keys (keyOf) are below 2 (C + 1) 3^C + 1: KEYBITS bits, a u64 up to 36 points, else 128 bits.
     static constexpr int keyBits() {
         unsigned __int128 v = 2 * (C + 1);
@@ -126,6 +122,8 @@ struct ForwardSolve {
     static constexpr u32 INF  = 1u << 30;
     static constexpr int CLEAN = 1 << 30; // a disproof that leans on no line position
     static constexpr u64 BIG   = 1u << 20; // sums above this are replaced by the weak sum
+    static constexpr u32 PROVEN = 1u << 31; // a proven table entry: pn = PROVEN | rank
+    static constexpr u32 NORANK = PROVEN - 1; // a proof whose rank is not known (never expected)
 
     // -------------------------------
     //         CANONICAL KEYS
@@ -193,8 +191,9 @@ struct ForwardSolve {
     // -------------------------------
     //             TABLE
     // -------------------------------
-    // An entry: unresolved (pn, dn), both > 0; or final, with the work it took (nodes expanded,
-    // at least 1) in the field that would otherwise hold INF: proven (0, work), disproven (work, 0).
+    // An entry: unresolved (pn, dn), both > 0 and below INF; or final, with the work it took (nodes
+    // expanded, at least 1) in the field that would otherwise hold INF: disproven (work, 0), proven
+    // (PROVEN | rank, work) with the proof's rank (see the top of the file).
     // Entries are read and written whole, with one aligned 16-byte access each (atomic on x86 with
     // AVX; test_forward_solve.cpp checks it), so threads can share a table without locks: a reader
     // sees one whole entry or another, never a mix. A lost update only costs time.
@@ -267,16 +266,18 @@ struct ForwardSolve {
             return (u64)x & tt->mask;
         }
     }
-    // (pn, dn) of a stored position, finals as (0, INF) / (INF, 0).
-    bool find(Key key, u32 &pn, u32 &dn) const {
+    // (pn, dn) of a stored position, finals as (0, INF) / (INF, 0); a proof's rank into *rank.
+    bool find(Key key, u32 &pn, u32 &dn, u32 *rank = nullptr) const {
         u64 tag;
         const Bucket &b = tt->b[slot(key, tag)];
         for (int i = 0; i < PROBE; i++) {
             const Entry e = Table::load(b.e[i]);
             if (e.key != tag) continue;
-            pn = e.pn, dn = e.dn;
-            if (pn == 0) dn = INF;
-            else if (dn == 0) pn = INF;
+            if (e.dn == 0) pn = INF, dn = 0;
+            else if (e.pn & PROVEN) {
+                pn = 0, dn = INF;
+                if (rank) *rank = e.pn & ~PROVEN;
+            } else pn = e.pn, dn = e.dn;
             return true;
         }
         return false;
@@ -284,14 +285,16 @@ struct ForwardSolve {
     // A new entry is always stored (it belongs to the search in progress). A full bucket gives up
     // an unresolved entry if it has one (the smallest pn + dn), else the final that took the least
     // work. (Weighing pn + dn against work instead lost far more finals and searched more.)
-    static u64 rank(const Entry &e) {
-        return e.pn == 0 ? (1ULL << 40) + e.dn : e.dn == 0 ? (1ULL << 40) + e.pn : (u64)e.pn + e.dn;
+    static bool isFinal(const Entry &e) { return e.dn == 0 || (e.pn & PROVEN); }
+    static u64 worth(const Entry &e) {
+        return e.dn == 0 ? (1ULL << 40) + e.pn : (e.pn & PROVEN) ? (1ULL << 40) + e.dn : (u64)e.pn + e.dn;
     }
-    void store(Key key, u32 pn, u32 dn, u64 work = 0) {
+    // A proof (pn = 0) with its rank, a disproof (dn = 0) or unresolved numbers.
+    void store(Key key, u32 pn, u32 dn, u64 work = 0, u32 proofRank = NORANK) {
         const u32 w = (u32)std::clamp<u64>(work, 1, ~0u);
         u64 tag;
         Bucket &b = tt->b[slot(key, tag)];
-        const Entry ne{tag, pn == 0 ? 0 : dn == 0 ? w : pn, pn == 0 ? w : dn == 0 ? 0 : dn};
+        const Entry ne{tag, pn == 0 ? PROVEN | std::min(proofRank, NORANK) : dn == 0 ? w : pn, pn == 0 ? w : dn == 0 ? 0 : dn};
         int victim = -1;
         Entry ve{};
         for (int i = 0; i < PROBE; i++) {
@@ -301,10 +304,58 @@ struct ForwardSolve {
                 Table::save(b.e[i], ne);
                 return;
             }
-            if (victim < 0 || rank(e) < rank(ve)) victim = i, ve = e;
+            if (victim < 0 || worth(e) < worth(ve)) victim = i, ve = e;
         }
-        ve.pn == 0 || ve.dn == 0 ? stats.finalsLost++ : stats.evicted++;
+        isFinal(ve) ? stats.finalsLost++ : stats.evicted++;
         Table::save(b.e[victim], ne);
+    }
+
+    // -------------------------------
+    //         PROOF RECORDS
+    // -------------------------------
+    // (key, rank) of every proof, appended to a file shared by the threads (each buffers its own).
+    struct __attribute__((packed)) ProofRec {
+        Key key;
+        u32 rank;
+    };
+    struct ProofFile {
+        FILE *f = nullptr;
+        std::mutex mu;
+        u64 count = 0;
+        bool failed = false;
+        void write(const std::vector<ProofRec> &v) {
+            std::lock_guard<std::mutex> g(mu);
+            if (fwrite(v.data(), sizeof(ProofRec), v.size(), f) != v.size()) failed = true;
+            count += v.size();
+        }
+    };
+    ProofFile *proofs = nullptr;
+    std::vector<ProofRec> proofBuf;
+    void record(Key key, u32 rank) {
+        if (!proofs || rank >= NORANK) return;
+        proofBuf.push_back({key, rank});
+        if (proofBuf.size() >= (1u << 16)) flushProofs();
+    }
+    void flushProofs() {
+        if (proofs && !proofBuf.empty()) proofs->write(proofBuf);
+        proofBuf.clear();
+    }
+    // The rank of a proof from its children's, kid(i) = (pn, rank) of child i: NORANK if a child
+    // it needs has none.
+    template <class G>
+    static u32 rankOfProof(bool orNode, int n, G kid) {
+        u32 best = NORANK, worst = 0;
+        for (int i = 0; i < n; i++) {
+            const auto [pn, r] = kid(i);
+            if (orNode) {
+                if (pn == 0 && r < best) best = r;
+            } else {
+                if (r >= NORANK) return NORANK;
+                worst = std::max(worst, r);
+            }
+        }
+        const u32 r = orNode ? best : worst;
+        return r >= NORANK ? NORANK : r + 1;
     }
 
     // -------------------------------
@@ -315,14 +366,12 @@ struct ForwardSolve {
         u64 children = 0;     // children generated
         u64 adjudicated = 0;  // children decided by the hook
         u64 adjCalls = 0;
-        u64 visits = 0;       // lazy mode: first visits, where the hook is asked
         u64 repetitions = 0;  // children that were on the line
         u64 twins = 0;        // children dropped as symmetric images of a sibling
-        u64 banned = 0;       // Benson pruning: moves skipped inside a Benson area
-        u64 cleaned = 0;      // ... children whose dead stones were removed
         u64 lineDisproofs = 0; // disproofs that could not be stored
         u64 proofs = 0, disproofs = 0; // final results of searched positions
         u64 entries = 0, evicted = 0, finalsLost = 0;
+        u64 unranked = 0; // proofs without a rank (a child without one; never expected)
         u64 verified = 0, violations = 0;
         int maxDepth = 0;
         double seconds = 0;
@@ -334,12 +383,7 @@ struct ForwardSolve {
     bool aborted      = false;
     const std::atomic<bool> *stop = nullptr; // set by another thread: stop as soon as possible
     bool verbose      = true;
-    // lazy: ask the adjudication hook when a position is first entered instead of for every new
-    // child. Far fewer (expensive) questions, but a decided child costs a visit to find out.
-    bool lazy         = false;
-    bool bensonPrune  = false; // see the top of the file
-    std::function<int(const St &, Mask areaB, Mask areaW)> adjudicate; // +1 black wins, -1 white wins, 0 unknown
-    bool bensonAreas = false; // compute both sides' Benson areas for every position (for the hook)
+    std::function<int(const St &)> adjudicate; // +1 black wins, -1 white wins, 0 unknown
     std::function<int(const St &)> verify;     // true result: +1 / 0 / -1
     std::unordered_map<Key, int, KeyHash> line; // key -> depth of the positions on the current line
     std::chrono::steady_clock::time_point t0;
@@ -369,7 +413,7 @@ struct ForwardSolve {
         int lean; // for a disproven child: CLEAN, or the depth it leans on
         int rank; // move order, see the top of the file
         int mv;   // -1 = pass, else the cell
-        Mask areaB, areaW; // Benson areas (if computed)
+        u32 proofRank; // proven: its rank in the proof log (0: an end or adjudicated), or NORANK
     };
     // Progress: the children of the first VIEWS nodes of the current line, as they stand (a
     // frame's children are updated whenever one of them returns).
@@ -395,15 +439,16 @@ struct ForwardSolve {
     struct Res {
         u32 pn, dn;
         int lean;
+        u32 proofRank = NORANK;
     };
     // Sums stop at INF - 1: INF itself must only come from a real proof or disproof.
     static u32 sat(u64 x) { return x >= INF ? INF - 1 : (u32)x; }
 
     // Ask the hook about a position that is not in the table. Returns true if it is decided. The
     // result is not stored: asking again is cheaper than the table space it would take.
-    bool adjudicated(const St &c, Mask areaB, Mask areaW, u32 &pn, u32 &dn) {
+    bool adjudicated(const St &c, u32 &pn, u32 &dn) {
         stats.adjCalls++;
-        int a = adjudicate(c, areaB, areaW);
+        int a = adjudicate(c);
         if (!a) return false;
         bool win = a == (prover == 1 ? 1 : -1);
         stats.adjudicated++;
@@ -425,29 +470,17 @@ struct ForwardSolve {
         u64 tag;
         __builtin_prefetch(&tt->b[slot(key, tag)], 0, 1);
     }
-    int genKids(const St &s, const Codes &codes, Mask areaB, Mask areaW, Kid *kids) {
+    int genKids(const St &s, const Codes &codes, Kid *kids) {
         int n = 0, np = 0;
         int pending[C + 2]; // children still to look up in the table (and to ask the hook about)
-        const Mask ban = bensonPrune ? areaB | areaW : 0;
-        Fast::moves(s, [&](int mv, PlayResult r, const St &c0) {
-            if (mv >= 0 && (ban >> mv & 1)) { stats.banned++; return true; }
-            St c = c0;
-            Mask cb = areaB, cw = areaW; // a pass changes nothing; the opponent's area never changes
-            if (bensonAreas && mv >= 0) {
-                const bool blackMoved = c.player == 2;
-                Mask a = Benson::area(blackMoved ? c.b : c.w);
-                (blackMoved ? cb : cw) = a;
-                if (bensonPrune) { // the opponent's stones inside the mover's area are dead: remove them
-                    Mask &opp = blackMoved ? c.w : c.b;
-                    if (opp & a) opp &= ~a, stats.cleaned++;
-                }
-            }
+        Fast::moves(s, [&](int mv, PlayResult r, const St &c) {
             Kid &k = kids[n++];
-            k.s    = c, k.key = 0, k.lean = CLEAN, k.rank = moveRank[mv + 1], k.mv = mv, k.areaB = cb, k.areaW = cw;
+            k.s    = c, k.key = 0, k.lean = CLEAN, k.rank = moveRank[mv + 1], k.mv = mv, k.proofRank = NORANK;
             stats.children++;
             if (r != OTHER) { // the move ends the game
                 bool win = (r == WIN) == (prover == 1);
                 k.pn = win ? 0 : INF, k.dn = win ? INF : 0;
+                if (win) k.proofRank = 0;
                 return true;
             }
             k.key = keyOf(c, codesFrom(codes, s, c));
@@ -465,21 +498,16 @@ struct ForwardSolve {
         });
         for (int t = 0; t < np; t++) {
             Kid &k = kids[pending[t]];
-            if (find(k.key, k.pn, k.dn)) continue;
+            if (find(k.key, k.pn, k.dn, &k.proofRank)) continue;
             k.pn = k.dn = 1;
-            if (adjudicate && !lazy) adjudicated(k.s, k.areaB, k.areaW, k.pn, k.dn);
+            if (adjudicate && adjudicated(k.s, k.pn, k.dn) && k.pn == 0) k.proofRank = 0;
         }
         for (int i = 1; i < n; i++) // into move order (insertion sort, at most C + 1 children)
             for (int j = i; j > 0 && kids[j].rank < kids[j - 1].rank; j--) std::swap(kids[j], kids[j - 1]);
         return n;
     }
 
-    Res mid(const St &s, const Codes &codes, Mask areaB, Mask areaW, Key key, u32 thPn, u32 thDn, int depth) {
-        if (u32 p, d; lazy && adjudicate && !find(key, p, d)) { // first visit
-            u32 pn, dn;
-            stats.visits++;
-            if (adjudicated(s, areaB, areaW, pn, dn)) return {pn, dn, CLEAN};
-        }
+    Res mid(const St &s, const Codes &codes, Key key, u32 thPn, u32 thDn, int depth) {
         const u64 nodes0 = stats.nodes++; // work of this node: stats.nodes - nodes0
         if (depth > stats.maxDepth) stats.maxDepth = depth;
         if (stats.nodes >= nodeLimit || (stop && stop->load(std::memory_order_relaxed))) aborted = true;
@@ -495,7 +523,7 @@ struct ForwardSolve {
         const bool orNode = s.player == prover;
         Kid kids[C + 1];
         line[key] = depth;
-        const int n = genKids(s, codes, areaB, areaW, kids);
+        const int n = genKids(s, codes, kids);
         if (depth < VIEWS) views[depth] = View{kids, n, orNode};
         Res res;
         while (true) {
@@ -520,10 +548,13 @@ struct ForwardSolve {
             u32 pn = orNode ? mn : sat(sum), dn = orNode ? sat(sum) : mn;
             if (!orNode) lean = leanBest < 0 ? CLEAN : leanBest;
             if (pn == 0) { // proven
-                store(key, 0, INF, stats.nodes - nodes0);
+                const u32 pr = rankOfProof(orNode, n, [&](int i) { return std::pair<u32, u32>{kids[i].pn, kids[i].proofRank}; });
+                if (pr >= NORANK) stats.unranked++;
+                record(key, pr);
+                store(key, 0, INF, stats.nodes - nodes0, pr);
                 stats.proofs++;
                 check(s, true, "proof");
-                res = {0, INF, CLEAN};
+                res = {0, INF, CLEAN, pr};
                 break;
             }
             if (dn == 0) { // disproven: final only if it leans on nothing above this node
@@ -555,8 +586,8 @@ struct ForwardSolve {
                 cPn = thPn >= INF ? INF : sat((u64)thPn - pn + k.pn);
             }
             if (depth < VIEWS) pathMv[depth] = k.mv;
-            Res r  = mid(k.s, codesFrom(codes, s, k.s), k.areaB, k.areaW, k.key, cPn, cDn, depth + 1);
-            k.pn = r.pn, k.dn = r.dn, k.lean = r.lean;
+            Res r  = mid(k.s, codesFrom(codes, s, k.s), k.key, cPn, cDn, depth + 1);
+            k.pn = r.pn, k.dn = r.dn, k.lean = r.lean, k.proofRank = r.proofRank;
         }
         line.erase(key);
         if (depth < VIEWS) views[depth].n = 0;
@@ -606,36 +637,30 @@ struct ForwardSolve {
         printf("\n");
     }
 
-    // Benson pruning at the start position: remove both sides' stones inside the other's area.
-    static St cleanBoth(St s) {
-        Mask db = s.b & Benson::area(s.w), dw = s.w & Benson::area(s.b);
-        s.b &= ~db, s.w &= ~dw;
-        return s;
-    }
-
     // Settings and the table from another searcher (for the threads of job_solve.hpp).
     void configureFrom(const ForwardSolve &o) {
-        prover = o.prover, eps = o.eps, lazy = o.lazy, bensonPrune = o.bensonPrune, bensonAreas = o.bensonAreas;
-        adjudicate = o.adjudicate, verify = o.verify, tt = o.tt;
+        prover = o.prover, eps = o.eps;
+        adjudicate = o.adjudicate, verify = o.verify, tt = o.tt, proofs = o.proofs;
     }
     // One job: search s, the position at depth path.size() of a line through the positions with
     // these keys, for at most `budget` nodes, until its numbers pass the thresholds (but at
     // least budget / 10 nodes), or until stopped. Returns its numbers as mid() does;
     // the work is the growth of stats.nodes. The table is not cleared.
-    Res job(const St &s, const Codes &codes, Mask areaB, Mask areaW, Key key, const std::vector<Key> &path, u64 budget,
+    Res job(const St &s, const Codes &codes, Key key, const std::vector<Key> &path, u64 budget,
             u32 thPn = INF, u32 thDn = INF) {
         line.clear();
         for (size_t i = 0; i < path.size(); i++) line[path[i]] = (int)i;
         const u64 n0 = stats.nodes;
         nodeLimit = n0 + budget, aborted = false;
-        Res r = mid(s, codes, areaB, areaW, key, thPn, thDn, (int)path.size());
+        Res r = mid(s, codes, key, thPn, thDn, (int)path.size());
         // At least a tenth of the budget, whatever the thresholds: a job that is over its thresholds
         // at once would otherwise cost a round trip through the job tree for a node or two.
         if (r.pn && r.dn && !aborted && stats.nodes - n0 < budget / 10) {
             nodeLimit = n0 + budget / 10;
-            r = mid(s, codes, areaB, areaW, key, INF, INF, (int)path.size());
+            r = mid(s, codes, key, INF, INF, (int)path.size());
         }
         line.clear();
+        flushProofs();
         return r;
     }
 
@@ -650,11 +675,9 @@ struct ForwardSolve {
         t0        = std::chrono::steady_clock::now();
         lastPrint = 0;
         for (View &v : views) v.n = 0;
-        bensonAreas = bensonAreas || bensonPrune;
-        St root     = bensonPrune ? cleanBoth(start) : start;
-        Mask rootB  = bensonAreas ? Benson::area(root.b) : 0, rootW = bensonAreas ? Benson::area(root.w) : 0;
-        Codes codes = codesOf(root);
-        Res r       = mid(root, codes, rootB, rootW, keyOf(root, codes), INF, INF, 0);
+        Codes codes = codesOf(start);
+        Res r       = mid(start, codes, keyOf(start, codes), INF, INF, 0);
+        flushProofs();
         stats.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         if (r.pn == 0) return 1;
         if (r.dn == 0) return 0;

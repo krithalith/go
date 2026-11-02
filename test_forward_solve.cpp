@@ -13,12 +13,9 @@
 // ForwardSolve vs DenseRetro. From random domain states, solve for both
 // provers and compare with the dense solution; every result the search
 // stores and every adjudication is checked too (verify hook).
-//   plain:   the plain game;
-//   Benson:  Benson adjudication plus Benson pruning (forward_solve.hpp). Half
-//            of the start positions have stones inside the other side's
-//            Benson area, the case a plain move ban gets wrong.
-//   contract: Benson plus the contract tables (contract_bound.hpp), M-2 rows (at least 1) in tier 0,
-//            and on a non-square board also the cut across the columns, N-2 columns in tier 0.
+//   plain:   the plain game, one search and on the job tree (1 and 2 threads);
+//   contract: the contract tables (contract_bound.hpp), M-2 rows (at least 1) in tier 0, and on a
+//            non-square board also the cut across the columns, N-2 columns in tier 0.
 // ---------------------------------------------------------------------------
 
 static int g_pass = 0, g_fail = 0;
@@ -32,7 +29,6 @@ static void run(int positions) {
     using D  = DenseRetro<M, N, K>;
     using F  = ForwardSolve<M, N, K>;
     using St = typename F::St;
-    using BT = BensonMask<M, N>;
     constexpr int C = M * N;
     printf("%dx%d komi %.1f\n", M, N, K);
     D d;
@@ -43,10 +39,9 @@ static void run(int positions) {
         return r == WIN ? 1 : r == LOSS ? -1 : 0;
     };
 
-    // Start positions: legal boards, random player, no ko; half with stones inside an area.
+    // Start positions: legal boards, random player, no ko.
     std::vector<St> starts;
     u64 seed = 7;
-    int inside = 0;
     while ((int)starts.size() < positions) {
         u32 b = 0, w = 0;
         for (int i = 0; i < C; i++) {
@@ -55,9 +50,6 @@ static void run(int positions) {
             else if (r < 6) w |= 1u << i;
         }
         if (!D::legal(b, w)) continue;
-        bool in = (b & BT::area(w)) || (w & BT::area(b));
-        if (!in && inside * 2 < (int)starts.size()) continue;
-        inside += in;
         starts.push_back(St{b, w, -1, 1 + (int)(mix64(seed++) & 1)});
     }
 
@@ -66,46 +58,38 @@ static void run(int positions) {
     cb.solve();
     if (M != N) cbCols.solve();
 
-    // mode: 0 plain, 1 Benson (one df-pn search); 2 / 3 the same on the job tree, 1 thread;
-    // 4 / 5 on the job tree, 2 threads. Tiny jobs, so the tree is used. 6: contract (one search).
-    for (int mode = 0; mode < 7; mode++) {
+    // mode: 0 plain (one df-pn search), 1 / 2 the same on the job tree, 1 and 2 threads (tiny jobs,
+    // so the tree is used); 3 with the contract cuts, 4 the same on the job tree, 2 threads.
+    for (int mode = 0; mode < 5; mode++) {
         F f;
         f.verbose = false;
         f.resizeTable(20);
         f.nodeLimit = 2000000;
         f.verify    = truth;
-        if (mode & 1 || mode == 6) {
-            f.bensonPrune = true;
-            f.adjudicate  = [](const St &, auto ab, auto aw) { return BT::template decide<K>(ab, aw); };
-        }
-        if (mode == 6)
-            f.adjudicate = [](const St &s, auto ab, auto aw) {
-                int a = BT::template decide<K>(ab, aw);
-                if (!a && M != N) a = cbCols.decide(s);
+        if (mode >= 3)
+            f.adjudicate = [](const St &s) {
+                int a = M != N ? cbCols.decide(s) : 0;
                 return a ? a : cb.decide(s);
             };
-        u64 wrong = 0, stopped = 0, checked = 0, violations = 0, cleaned = 0, banned = 0;
+        u64 wrong = 0, stopped = 0, checked = 0, violations = 0;
         for (const St &s : starts)
             for (int p = 1; p <= 2; p++) {
                 int r;
-                if (mode < 2) r = f.solve(s, p);
+                if (mode == 0 || mode == 3) r = f.solve(s, p);
                 else {
                     JobSolve<M, N, K> js(f);
-                    js.threads = mode < 4 ? 1 : 2, js.jobNodes = 64, js.verbose = false;
+                    js.threads = mode == 1 ? 1 : 2, js.jobNodes = 64, js.verbose = false;
                     r = js.solve(s, p);
                 }
                 checked += f.stats.verified, violations += f.stats.violations;
-                cleaned += f.stats.cleaned, banned += f.stats.banned;
                 if (r < 0) { stopped++; continue; }
                 bool want = truth(s) == (p == 1 ? 1 : -1);
                 wrong += (r == 1) != want;
             }
         char what[220];
-        static const char *names[] = {"plain", "Benson", "plain, job tree", "Benson, job tree", "plain, job tree x2",
-                                      "Benson, job tree x2", "Benson + contract"};
-        snprintf(what, sizeof what, "%s: %zu positions (%d with stones in an area) x 2 provers, %llu wrong, "
-                 "%llu stopped; %llu checks, %llu bad; %llu banned, %llu cleaned",
-                 names[mode], starts.size(), inside, wrong, stopped, checked, violations, banned, cleaned);
+        static const char *names[] = {"plain", "plain, job tree", "plain, job tree x2", "contract", "contract, job tree x2"};
+        snprintf(what, sizeof what, "%s: %zu positions x 2 provers, %llu wrong, %llu stopped; %llu checks, %llu bad", names[mode],
+                 starts.size(), wrong, stopped, checked, violations);
         check(what, wrong == 0 && stopped == 0 && violations == 0);
     }
 }
