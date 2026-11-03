@@ -44,9 +44,7 @@
 #include "ref_retro_dense.hpp"
 #include "forward_solve.hpp"
 #include "job_solve.hpp"
-#include "wall_bound.hpp"
-#include "contract_bound.hpp"
-#include "split_bound.hpp"
+#include "adjudicators.hpp"
 #include "certificate.hpp"
 #include <pthread.h>
 #include <atomic>
@@ -82,109 +80,8 @@ using St = F::St;
 
 using Mask = F::Mask;
 
-// The adjudications in use, asked in this order; each counts its decisions.
-struct Adjudicator {
-    std::string name;
-    std::function<int(const St &)> decide; // +1 black wins, -1 white wins, 0 unknown
-    std::function<std::string(const St &)> explain;     // contract cuts: the placement that decides
-    std::atomic<unsigned long long> decided{0};
-};
-
-// The contract cuts this board can have: every tier-0 depth across the rows and (non-square) across
-// the columns whose strips fit a table. A cut is used when all its tables were given.
-using Files = std::map<std::tuple<int, int, int, int>, std::string>; // (rows, cols, column, tier) -> path
-template <bool COLS, int... k>
-static bool addCuts(const Files &files, std::set<std::tuple<int, int, int, int>> &used,
-                    std::deque<Adjudicator> &adj, std::integer_sequence<int, k...>) {
-    constexpr int D = COLS ? RN : RM, W = COLS ? RM : RN;
-    bool ok   = true;
-    auto one  = [&]<int RA>() {
-        if constexpr (RA * W <= 30 && (D - RA) * W <= 30 && W >= 3) {
-            using CB  = ContractBound<RM, RN, RA, KOMI, COLS>;
-            auto need = CB::needed();
-            std::vector<std::tuple<int, int, int, int>> missing;
-            for (auto &t : need)
-                if (!files.count(t)) missing.push_back(t);
-            if (missing.size() == need.size()) return; // not asked for
-            for (auto &t : need) used.insert(t);
-            if (!missing.empty()) { // part of a cut: not used, said so
-                printf("  (contract cut %s not used: missing", CB::name().c_str());
-                for (auto [m, n, c, t] : missing) printf(" %dx%d c%d tier %d;", m, n, c, t);
-                printf(" make_contract_tables.sh makes them)\n");
-                return;
-            }
-            auto t0 = std::chrono::steady_clock::now();
-            auto *cb = new CB; // lives as long as the program
-            if (!cb->load(files)) { ok = false; return; }
-            printf("  contract cut %s (%s): %zu placements, %.1f MB [%.1fs]\n", CB::name().c_str(),
-                   COLS ? "across the columns" : "across the rows", cb->placements(), cb->bytes() / 1e6,
-                   std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
-            adj.emplace_back();
-            adj.back().name   = "contract " + CB::name();
-            adj.back().decide  = [cb](const St &s) { return cb->decide(s); };
-            adj.back().explain = [cb](const St &s) { std::string w; cb->decide(s, &w); return w; };
-        }
-    };
-    (one.template operator()<D - 1 - k>(), ...); // the deepest tier-0 strip first
-    return ok;
-}
-
-// Plain tables (wall_bound.hpp) of every size that fits a side of the board: a TM x TN table with
-// TN the side's length and 3 <= TM <= depth + 1 (rows beyond the wall, the wall exactly, or an
-// overhanging wall). Every size that could fit is compiled (region at most 30 points); a file picks
-// its own at run time. Ko-master plain tables are for the two-strip cuts only: on its own a table is
-// at its best without ko master.
-static std::map<std::tuple<int, int, int>, const void *> plainTables; // (rows, cols, ko master) -> WallTable
-
-template <int TM, int TN, int KM>
-static bool addPlainSized(const std::string &file, std::deque<Adjudicator> &adj) {
-    if constexpr (TM >= 3 && (TM - 2) * TN <= 30) {
-        using WB = WallBound<TM, TN, RM, RN, KOMI, KM>;
-        auto *wb = new WB; // lives as long as the program
-        if (!wb->init(file.c_str())) return false;
-        plainTables[{TM, TN, KM}] = &wb->tbl;
-        if (KM) return true; // ko master: for the two-strip cuts only
-        char name[80];
-        snprintf(name, sizeof name, "plain %dx%d", TM, TN);
-        adj.emplace_back();
-        adj.back().name   = name;
-        adj.back().decide = [wb](const St &s) { return wb->decide(s); };
-        return true;
-    } else {
-        (void)file, (void)adj;
-        return false;
-    }
-}
-// The table of tm rows (TN columns): ok = loaded. Returns whether a compiled size matched.
-template <int TN, int KM, int... i>
-static bool plainOfSize(int tm, const std::string &file, std::deque<Adjudicator> &adj, bool &ok,
-                        std::integer_sequence<int, i...>) {
-    bool found = false;
-    ((!found && tm == i + 3 && (i + 1) * TN <= 30 ? (found = true, ok = addPlainSized<i + 3, TN, KM>(file, adj)) : false), ...);
-    return found;
-}
-
-// Two-strip cuts (split_bound.hpp): every split whose two strip tables, ko-master plain, were given.
-template <bool COLS, int... k>
-static void addSplits(std::deque<Adjudicator> &adj, std::integer_sequence<int, k...>) {
-    constexpr int D = COLS ? RN : RM, W = COLS ? RM : RN;
-    auto one = [&]<int RA>() {
-        constexpr int RB = D - RA;
-        if constexpr (RA >= 1 && RB >= RA && RA * W <= 30 && RB * W <= 30 && W >= 3) {
-            auto ia = plainTables.find({RA + 2, W, 1}), ib = plainTables.find({RB + 2, W, 1});
-            if (ia == plainTables.end() || ib == plainTables.end()) return;
-            using SB = SplitBound<RM, RN, RA, KOMI, COLS>;
-            auto *sb = new SB((const typename SB::TA *)ia->second, (const typename SB::TB *)ib->second);
-            printf("  two-strip cut %s (%s): %zu placements\n", SB::name().c_str(), COLS ? "across the columns" : "across the rows",
-                   sb->placements());
-            adj.emplace_back();
-            adj.back().name    = "split " + SB::name();
-            adj.back().decide  = [sb](const St &s) { return sb->decide(s); };
-            adj.back().explain = [sb](const St &s) { std::string w; sb->decide(s, &w); return w; };
-        }
-    };
-    (one.template operator()<k + 1>(), ...);
-}
+using Tables      = TableAdjudicators<RM, RN, KOMI>;
+using Adjudicator = Tables::Adjudicator;
 
 // The dense solution (-r: load, -V: solve), as +1 black wins, -1 white wins, 0 draw. The dense
 // solver goes up to 30 points.
@@ -295,70 +192,10 @@ int main(int argc, char **argv) {
     if (!readPath.empty() || dense) truth = denseTruth<RM, RN>(readPath, dense);
     const bool haveTruth = (bool)truth;
 
-    // Wall tables (-T): every file's header says what it is and where it goes.
-    std::deque<Adjudicator> adj;
-    struct PlainFile { int tm, tn, km; std::string file; };
-    std::vector<PlainFile> plainFiles;
-    Files contractFiles;
-    std::vector<std::string> files;
-    for (const std::string &p : tablePaths) {
-        if (std::filesystem::is_directory(p)) {
-            std::vector<std::string> in;
-            for (auto &e : std::filesystem::directory_iterator(p))
-                if (e.is_regular_file()) in.push_back(e.path().string());
-            std::sort(in.begin(), in.end());
-            files.insert(files.end(), in.begin(), in.end());
-        } else files.push_back(p);
-    }
-    for (const std::string &file : files) {
-        WallTable<3, 3>::DumpHeader h{}; // the same header for every table
-        FILE *fp = fopen(file.c_str(), "rb");
-        if (!fp) { perror(file.c_str()); return 1; }
-        bool got = fread(&h, sizeof h, 1, fp) == 1 && !memcmp(h.magic, "WALLPAK1", 8);
-        fclose(fp);
-        if (!got) { printf("  (%s: not a wall table, skipped)\n", file.c_str()); continue; }
-        const int tm = (int)h.m, tn = (int)h.n;
-        if (!(h.tag >> 16 & 1)) { // an unpainted table (from before painting): not provable
-            printf("  (%s: an unpainted table, skipped)\n", file.c_str());
-            continue;
-        }
-        if (h.tag & 0xffff) { // contract tag: (column + 1) | (tier + 1) << 8
-            auto key = std::make_tuple(tm, tn, (int)(h.tag & 255) - 1, (int)(h.tag >> 8 & 255) - 1);
-            if (contractFiles.count(key)) { fprintf(stderr, "%s: the same table as %s\n", file.c_str(), contractFiles[key].c_str()); return 1; }
-            contractFiles[key] = file;
-            continue;
-        }
-        const int km   = (int)(h.tag >> 17 & 1);
-        const bool fits = tm >= 3 && (tm - 2) * tn <= 30 && ((tn == RN && tm <= RM + 1) || (tn == RM && tm <= RN + 1));
-        if (!fits) { printf("  (%s: a %dx%d table fits no side of a %dx%d board, skipped)\n", file.c_str(), tm, tn, RM, RN); continue; }
-        for (const PlainFile &q : plainFiles)
-            if (q.tm == tm && q.tn == tn && q.km == km) { fprintf(stderr, "%s: the same table as %s\n", file.c_str(), q.file.c_str()); return 1; }
-        plainFiles.push_back({tm, tn, km, file});
-    }
-    // Plain tables: the largest regions first.
-    std::stable_sort(plainFiles.begin(), plainFiles.end(), [](const PlainFile &x, const PlainFile &y) {
-        return (x.tm - 2) * x.tn > (y.tm - 2) * y.tn;
-    });
-    for (const PlainFile &q : plainFiles) {
-        bool ok = false, found;
-        if (q.tn == RN) found = q.km ? plainOfSize<RN, 1>(q.tm, q.file, adj, ok, std::make_integer_sequence<int, RM - 1>{})
-                                     : plainOfSize<RN, 0>(q.tm, q.file, adj, ok, std::make_integer_sequence<int, RM - 1>{});
-        else found = q.km ? plainOfSize<RM, 1>(q.tm, q.file, adj, ok, std::make_integer_sequence<int, RN - 1>{})
-                          : plainOfSize<RM, 0>(q.tm, q.file, adj, ok, std::make_integer_sequence<int, RN - 1>{});
-        if (!found || !ok) { fprintf(stderr, "%s: could not use this table\n", q.file.c_str()); return 1; }
-    }
-    // Two-strip cuts, from the ko-master plain tables.
-    addSplits<false>(adj, std::make_integer_sequence<int, RM - 1>{});
-    if constexpr (RM != RN) addSplits<true>(adj, std::make_integer_sequence<int, RN - 1>{});
-    // Contract cuts: the deepest tier-0 strips first.
-    std::set<std::tuple<int, int, int, int>> usedContract;
-    if (!contractFiles.empty()) {
-        bool ok = addCuts<false>(contractFiles, usedContract, adj, std::make_integer_sequence<int, RM - 1>{});
-        if constexpr (RM != RN) ok = addCuts<true>(contractFiles, usedContract, adj, std::make_integer_sequence<int, RN - 1>{}) && ok;
-        for (auto &[key, file] : contractFiles)
-            if (!usedContract.count(key)) printf("  (%s: in no cut of a %dx%d board, skipped)\n", file.c_str(), RM, RN);
-        if (!ok) return 1;
-    }
+    // Wall tables (-T): every file's header says what it is and where it goes (adjudicators.hpp).
+    Tables tables;
+    if (!tables.load(tablePaths)) return 1;
+    std::deque<Adjudicator> &adj = tables.adj;
 
     F f;
     f.resizeTable(ttBits);

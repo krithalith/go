@@ -72,14 +72,15 @@ struct SplitBound {
     }
     size_t placements() const { return frames.size(); }
 
-    // +1 = black wins, -1 = white wins, 0 = not decided.
-    int decide(const St &s, std::string *why = nullptr) const {
+    // +1 = black wins, -1 = white wins, 0 = not decided. komi: the board's, or another (the tables
+    // hold every komi; certificate_line asks at two).
+    int decide(const St &s, std::string *why = nullptr, float komi = Komi) const {
         for (const Frame &f : frames) {
             u64 a[2] = {0, 0}, b[2] = {0, 0}; // black's and white's stones, table region bits
             for (int t = 0; t < RA * W; t++) a[0] |= (u64)(s.b >> f.cellA[t] & 1) << t, a[1] |= (u64)(s.w >> f.cellA[t] & 1) << t;
             for (int t = 0; t < RB * W; t++) b[0] |= (u64)(s.b >> f.cellB[t] & 1) << t, b[1] |= (u64)(s.w >> f.cellB[t] & 1) << t;
-            if (exceeds(f, a, b, s, 1, Komi, why)) return 1;
-            if (exceeds(f, a, b, s, 2, -Komi, why)) return -1;
+            if (exceeds(f, a, b, s, 1, komi, why)) return 1;
+            if (exceeds(f, a, b, s, 2, -komi, why)) return -1;
         }
         return 0;
     }

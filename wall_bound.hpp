@@ -182,10 +182,11 @@ struct WallBound {
         }
         return best;
     }
-    // +1 = black wins, -1 = white wins, 0 = the table does not decide it.
-    int decide(const St &s) const {
-        if (bound(s, 1) > Komi) return 1;
-        if (bound(s, 2) > -Komi) return -1;
+    // +1 = black wins, -1 = white wins, 0 = the table does not decide it. At the board's komi, or
+    // another (the table holds every komi; certificate_line asks at two).
+    int decide(const St &s, float komi = Komi) const {
+        if (bound(s, 1) > komi) return 1;
+        if (bound(s, 2) > -komi) return -1;
         return 0;
     }
 };

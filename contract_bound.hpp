@@ -139,15 +139,16 @@ struct ContractBound {
     // +1 = black wins, -1 = white wins, 0 = not decided: some placement gives black a margin above
     // komi, or white one above -komi.
     // why (optional): the placement that decided, with both strips as the tables see them.
-    int decide(const St &s, std::string *why = nullptr) const {
+    // komi: the board's, or another (the tables hold every komi; certificate_line asks at two).
+    int decide(const St &s, std::string *why = nullptr, float komi = Komi) const {
         for (const Frame &f : frames) {
             Strips st;
             st.a[0] = st.a[1] = st.b[0] = st.b[1] = 0;
             for (int t = 0; t < RA * W; t++) st.a[0] |= (u64)(s.b >> f.cellA[t] & 1) << t, st.a[1] |= (u64)(s.w >> f.cellA[t] & 1) << t;
             for (int t = 0; t < RB * W; t++) st.b[0] |= (u64)(s.b >> f.cellB[t] & 1) << t, st.b[1] |= (u64)(s.w >> f.cellB[t] & 1) << t;
             constexpr auto ks = std::make_integer_sequence<int, K>{};
-            if (frameExceeds(f, st, s, 1, Komi, ks, why)) return 1;
-            if (frameExceeds(f, st, s, 2, -Komi, ks, why)) return -1;
+            if (frameExceeds(f, st, s, 1, komi, ks, why)) return 1;
+            if (frameExceeds(f, st, s, 2, -komi, ks, why)) return -1;
         }
         return 0;
     }
