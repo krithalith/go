@@ -3,10 +3,10 @@
 #include <bit>
 
 // ============================================================================
-// FastMarkov: bitmask implementation of RefGameMarkov's moves and of their
-// inverse, the un-moves, for the solvers. RefGameMarkov stays the readable
-// definition; test_fast_markov.cpp checks moves() against it and unmoves() as
-// the exact inverse of the moves.
+// FastMarkov: bitmask implementation of RefGameMarkov's moves, for the search
+// and the checkers. RefGameMarkov stays the readable definition;
+// test_fast_markov.cpp checks moves() against it. (No un-moves: nothing needs
+// them; old_retro/ keeps the version that has them, for DenseRetro.)
 //
 // Domain: every legal board (each chain has a liberty) x player to move x
 // {no ko, each shape ko point}. A shape ko point k for the player to move: k is
@@ -117,53 +117,6 @@ struct FastMarkov {
                 ko = std::countr_zero(dead);
             St c = P == 1 ? St{own2, opp2, ko, Q} : St{opp2, own2, ko, Q};
             if (!f(std::countr_zero(x), OTHER, c)) return;
-        }
-    }
-
-    // -------------------------------
-    //        BACKWARD (UN-MOVES)
-    // -------------------------------
-
-    // Every (prev, mv) with prev in the domain and prev --mv--> s a non-ending move: f(prev, mv).
-    template <class F>
-    static void unmoves(const St &s, F &&f) {
-        const int P = s.player, Q = 3 - P; // Q made the last move
-        const Mask qs = Q == 1 ? s.b : s.w, ps = Q == 1 ? s.w : s.b, e = FULL & ~(s.b | s.w);
-
-        // Pass by Q (board unchanged).
-        if (s.ko < 0) {
-            if ((Q == 1) == blackAhead(s.b, s.w)) f(St{s.b, s.w, -1, Q}, -1);
-            for (Mask k = koMask(ps, e); k; k &= k - 1) f(St{s.b, s.w, std::countr_zero(k), Q}, -1);
-        }
-
-        // Stone by Q on x.
-        for (Mask xs = qs; xs; xs &= xs - 1) {
-            Mask x = xs & -xs, nx = nbr(x);
-            // Empty regions next to x bordering only Q stones.
-            Mask regs[4];
-            int nr = 0;
-            for (Mask t = nx & e; t; t &= t - 1) {
-                Mask r = fill(e, t & -t);
-                bool dup = false;
-                for (int j = 0; j < nr && !dup; j++) dup = regs[j] == r;
-                if (dup || (nbr(r) & ps)) continue;
-                regs[nr++] = r;
-            }
-            bool loneAtari = (nx & qs) == 0 && std::popcount(nx & e) == 1;
-            for (int mask = 0; mask < (1 << nr); mask++) {
-                Mask restored = 0;
-                for (int j = 0; j < nr; j++)
-                    if (mask >> j & 1) restored |= regs[j];
-                int ko = (loneAtari && std::popcount(restored) == 1) ? std::countr_zero(restored) : -1;
-                if (ko != s.ko) continue;
-                Mask pq = qs & ~x, pp = ps | restored;
-                if (!legal(pp, pq)) continue;
-                Mask pb = Q == 1 ? pq : pp, pw = Q == 1 ? pp : pq;
-                int xi  = std::countr_zero(x);
-                f(St{pb, pw, -1, Q}, xi);
-                Mask pe = FULL & ~(pb | pw);
-                for (Mask k = koMask(pp, pe) & ~x; k; k &= k - 1) f(St{pb, pw, std::countr_zero(k), Q}, xi);
-            }
         }
     }
 

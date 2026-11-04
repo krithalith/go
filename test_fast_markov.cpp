@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <cstdio>
 #include <tuple>
-#include <utility>
 #include <vector>
 
 // ---------------------------------------------------------------------------
@@ -13,15 +12,7 @@
 //   domain:   FastMarkov::legal and koPoints agree with the definitions below
 //             (written out on RefGameMarkov boards);
 //   forward:  for every move (pass + every cell), legality, result and the
-//             child state agree with RefGameMarkov::play();
-//   backward: unmoves() is the exact inverse of the moves:
-//             - every un-move (prev, mv) of s has prev in the domain, and
-//               playing mv in prev with RefGameMarkov continues the game to s
-//               (prev's domain membership via Fast's legal / koPoints, checked above);
-//             - every move s --mv--> c that continues the game is listed in
-//               unmoves(c) as (s, mv);
-//             - no un-move is listed twice; on full domains the number of
-//               un-moves equals the number of game-continuing moves.
+//             child state agree with RefGameMarkov::play().
 // ---------------------------------------------------------------------------
 
 static int g_pass = 0, g_fail = 0;
@@ -69,8 +60,6 @@ static void run(u64 samples = 0) {
     using Key = RawKey<M, N>;
     constexpr int C = M * N;
     auto t0 = std::chrono::steady_clock::now();
-    // (Fast's legal / koPoints are checked against the definitions on every board below.)
-    auto inDomain = [](const St &s) { return F::legal(s.b, s.w) && (s.ko < 0 || (F::koPoints(s) >> s.ko & 1)); };
 
     // Domain states: all (samples == 0) or a uniform random sample. Fast's legal / koPoints are
     // checked against the definitions on every board looked at.
@@ -114,13 +103,7 @@ static void run(u64 samples = 0) {
         }
     }
 
-    auto unmovesOf = [](const St &s) {
-        std::vector<std::pair<u64, int>> u;
-        F::unmoves(s, [&](const St &p, int mv) { u.push_back({Key::pack(F::toRaw(p)), mv}); });
-        std::sort(u.begin(), u.end());
-        return u;
-    };
-    size_t fwdBad = 0, bwdBad = 0, moves = 0, cont = 0, unmoves = 0;
+    size_t fwdBad = 0, moves = 0;
     for (const St &s : dom) {
         G g = G::fromRaw(F::toRaw(s));
         // Forward.
@@ -134,14 +117,6 @@ static void run(u64 samples = 0) {
             PlayResult r = c.play(mv < 0 ? PASS : int2{mv / N, mv % N});
             if (c.player == g.player) continue; // illegal
             ref.push_back({mv, (int)r, r == OTHER ? Key::pack(c.raw()) : 0});
-            if (r != OTHER) continue;
-            // Backward, completeness: the move is listed among the child's un-moves.
-            cont++;
-            auto u = unmovesOf(F::fromRaw(c.raw()));
-            if (!std::binary_search(u.begin(), u.end(), std::pair<u64, int>{Key::pack(g.raw()), mv}) && bwdBad++ < 3) {
-                printf("  .. move %d missing from the child's un-moves, from:\n", mv);
-                g.printCur();
-            }
         }
         std::sort(fast.begin(), fast.end());
         std::sort(ref.begin(), ref.end());
@@ -150,28 +125,12 @@ static void run(u64 samples = 0) {
             printf("  .. forward mismatch (fast %zu, ref %zu) for:\n", fast.size(), ref.size());
             g.printCur();
         }
-        // Backward, soundness: every un-move replays to s; no duplicates.
-        auto u = unmovesOf(s);
-        unmoves += u.size();
-        bool ok = std::adjacent_find(u.begin(), u.end()) == u.end();
-        for (auto &[pk, mv] : u) {
-            St p = F::fromRaw(Key::unpack(pk));
-            G c  = G::fromRaw(Key::unpack(pk));
-            if (!inDomain(p) || p.player == s.player) { ok = false; continue; }
-            PlayResult r = c.play(mv < 0 ? PASS : int2{mv / N, mv % N});
-            ok = ok && c.player == s.player && r == OTHER && Key::pack(c.raw()) == Key::pack(g.raw());
-        }
-        if (!ok && bwdBad++ < 3) {
-            printf("  .. bad un-move list (%zu) for:\n", u.size());
-            g.printCur();
-        }
     }
-    if (!samples && unmoves != cont) bwdBad++;
     double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     char what[220];
-    snprintf(what, sizeof(what), "%dx%d komi %4.1f: %s%zu states, %zu moves (%zu continue), %zu un-moves -- %zu/%zu/%zu bad [%.1fs]",
-             M, N, K, samples ? "sample of " : "all ", dom.size(), moves, cont, unmoves, domainBad, fwdBad, bwdBad, secs);
-    check(what, domainBad == 0 && fwdBad == 0 && bwdBad == 0);
+    snprintf(what, sizeof(what), "%dx%d komi %4.1f: %s%zu states, %zu moves -- %zu/%zu bad [%.1fs]", M, N, K,
+             samples ? "sample of " : "all ", dom.size(), moves, domainBad, fwdBad, secs);
+    check(what, domainBad == 0 && fwdBad == 0);
 }
 
 int main() {

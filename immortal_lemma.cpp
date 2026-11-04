@@ -11,8 +11,8 @@
 //   version B: with P to move, P's ko ban is cleared too.
 // The lemma claims it with P to move; we also count the opponent to move (a stronger claim).
 //   g++ -std=c++20 -O3 -march=native -fopenmp immortal_lemma.cpp -o immortal_lemma && ./immortal_lemma M N
-//   (3x5: 46 minutes on 2 cores, 2 GB; 4x4 and 3x6 need a big machine). immortal_lemma_check.cpp checks
-//   the solver without immortal stones against DenseRetro.
+//   (3x5: 46 minutes on 2 cores, 2 GB; 4x4 and 3x6 need a big machine). old_retro/immortal_lemma_check.cpp
+//   checks the solver without immortal stones against DenseRetro.
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>

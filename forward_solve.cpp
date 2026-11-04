@@ -29,10 +29,10 @@
 //   -j THREADS  search with the job tree (job_solve.hpp) on this many threads (1 = the job tree
 //             on one thread); without -j, one plain df-pn search
 //   -J NODES  with -j: nodes per job (default 100000)
-//   -r FILE   check every proof, disproof and adjudication against a dense solution
-//             (test_ref_retro_dense_run -d; "dir/auto" as there)
-//   -V        solve the board densely first and check against that (small boards)
-//   -r and -V need the dense solver: boards up to 30 points.
+//   -r FILE   check every proof, disproof and adjudication against the full-board table in FILE
+//             (a board_values -d dump; board_verify checks it)
+//   -V        solve the full-board table first and check against that (small boards)
+//   -r and -V need a full-board table (board_truth.hpp): boards up to 25 points.
 //   -C FILE   after a proof, write it as a certificate (certificate.hpp): the positions of a proof
 //             tree with their ranks. The search writes every proof it finds to FILE.proofs (12
 //             bytes each, 20 with 128-bit keys; forward_solve.hpp); after the search the table is
@@ -41,7 +41,7 @@
 //   -K FILE   check a certificate instead of searching: every entry and the start (-S), with the
 //             adjudications given (-T, -b; the same as for the search that wrote it)
 //   Lines of play from two certificates: certificate_line.cpp.
-#include "ref_retro_dense.hpp"
+#include "board_truth.hpp"
 #include "forward_solve.hpp"
 #include "job_solve.hpp"
 #include "adjudicators.hpp"
@@ -83,35 +83,26 @@ using Mask = F::Mask;
 using Tables      = TableAdjudicators<RM, RN, KOMI>;
 using Adjudicator = Tables::Adjudicator;
 
-// The dense solution (-r: load, -V: solve), as +1 black wins, -1 white wins, 0 draw. The dense
-// solver goes up to 30 points.
+// The true result (-r: a full-board table loaded, -V: solved), as +1 black wins, -1 white wins, 0
+// draw. Up to 25 points.
 template <int M, int N>
-static std::function<int(const St &)> denseTruth(std::string readPath, bool solve) {
-    if constexpr (M * N > 30) {
+static std::function<int(const St &)> boardTruth(const std::string &readPath, bool solve) {
+    if constexpr (M * N > 25) {
         (void)readPath, (void)solve;
-        fprintf(stderr, "-r / -V: the dense solver goes up to 30 points\n");
+        fprintf(stderr, "-r / -V: full-board tables go up to 25 points\n");
         exit(2);
     } else {
-        using D = DenseRetro<M, N, KOMI>;
-        auto d     = std::make_shared<D>();
-        d->verbose = false;
+        auto d  = std::make_shared<BoardTruth<M, N>>();
+        auto t0 = std::chrono::steady_clock::now();
         if (!readPath.empty()) {
-            std::string name = D::autoDumpName();
-            if (readPath.size() >= 5 && readPath.compare(readPath.size() - 5, 5, "/auto") == 0) readPath = readPath.substr(0, readPath.size() - 4) + name;
-            else if (readPath.back() == '/') readPath += name;
-            auto t0 = std::chrono::steady_clock::now();
-            printf("  dense solution: loading %s ...\n", readPath.c_str());
-            if (!d->loadValues(readPath.c_str())) exit(1);
-            printf("  checking against %s [%.1fs]\n", readPath.c_str(),
-                   std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+            printf("  full-board table: loading %s ...\n", readPath.c_str());
+            if (!d->load(readPath.c_str())) exit(1);
         } else {
+            printf("  full-board table: solving ...\n");
             d->solve();
-            printf("  checking against a dense solve\n");
         }
-        return [d](const St &s) {
-            PlayResult r = d->resultOf(s);
-            return r == WIN ? 1 : r == LOSS ? -1 : 0;
-        };
+        printf("  checking against the full-board table [%.1fs]\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        return [d](const St &s) { return d->result(s.b, s.w, s.ko, s.player, KOMI); };
     }
 }
 
@@ -187,9 +178,9 @@ int main(int argc, char **argv) {
         start = next;
     }
 
-    // Dense solution to check against.
+    // The true results to check against.
     std::function<int(const St &)> truth;
-    if (!readPath.empty() || dense) truth = denseTruth<RM, RN>(readPath, dense);
+    if (!readPath.empty() || dense) truth = boardTruth<RM, RN>(readPath, dense);
     const bool haveTruth = (bool)truth;
 
     // Wall tables (-T): every file's header says what it is and where it goes (adjudicators.hpp).

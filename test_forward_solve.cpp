@@ -1,4 +1,4 @@
-#include "ref_retro_dense.hpp"
+#include "board_truth.hpp"
 #include "forward_solve.hpp"
 #include "job_solve.hpp"
 #include "contract_bound.hpp"
@@ -10,9 +10,9 @@
 #include <vector>
 
 // ---------------------------------------------------------------------------
-// ForwardSolve vs DenseRetro. From random domain states, solve for both
-// provers and compare with the dense solution; every result the search
-// stores and every adjudication is checked too (verify hook).
+// ForwardSolve vs the full-board table (BoardTruth: BoardTable, whose dumps board_verify checks).
+// From random domain states, solve for both provers and compare with the table; every result the
+// search stores and every adjudication is checked too (verify hook).
 //   plain:   the plain game, one search and on the job tree (1 and 2 threads);
 //   contract: the contract tables (contract_bound.hpp), M-2 rows (at least 1) in tier 0, and on a
 //            non-square board also the cut across the columns, N-2 columns in tier 0.
@@ -26,18 +26,14 @@ static void check(const char *what, bool ok) {
 
 template <int M, int N, float K>
 static void run(int positions) {
-    using D  = DenseRetro<M, N, K>;
     using F  = ForwardSolve<M, N, K>;
     using St = typename F::St;
     constexpr int C = M * N;
     printf("%dx%d komi %.1f\n", M, N, K);
-    D d;
-    d.verbose = false;
-    d.solve();
-    auto truth = [&](const St &s) {
-        PlayResult r = d.resultOf(s);
-        return r == WIN ? 1 : r == LOSS ? -1 : 0;
-    };
+    static BoardTruth<M, N> d; // one per board, every komi
+    static bool solved = false;
+    if (!solved) d.solve(), solved = true;
+    auto truth = [&](const St &s) { return d.result(s.b, s.w, s.ko, s.player, K); };
 
     // Start positions: legal boards, random player, no ko.
     std::vector<St> starts;
@@ -49,7 +45,7 @@ static void run(int positions) {
             if (r < 3) b |= 1u << i;
             else if (r < 6) w |= 1u << i;
         }
-        if (!D::legal(b, w)) continue;
+        if (!F::Fast::legal(b, w)) continue;
         starts.push_back(St{b, w, -1, 1 + (int)(mix64(seed++) & 1)});
     }
 
@@ -131,7 +127,7 @@ static void tornEntries(double seconds) {
 }
 
 int main() {
-    printf("ForwardSolve vs DenseRetro\n");
+    printf("ForwardSolve vs the full-board table\n");
     tornEntries(3.0);
     run<3, 3, 0.5f>(300);
     run<3, 4, 0.5f>(300);
