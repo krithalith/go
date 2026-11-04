@@ -1,0 +1,957 @@
++ g++ -std=c++20 -O3 -march=native -fopenmp -DRM=5 -DRN=5 -DKOMI=0.5f -DREF_USE_BENSON=0 test_ref_retro_dense_run.cpp -o out
++ ./out -d /media/kiefer/win1tb/go/auto -R 0
+DenseRetro 5x5 komi 0.5 (Benson 0)
+  threads: 32
+  index: 51790408755 boards, 5611955960 ko states, 109192773470 states, 6 ko tiers | 23669.4 MB index, 72795.2 MB values (5 bits/state) [139.8s]
+    init:  10% [171s]
+    init:  20% [338s]
+    init:  30% [499s]
+    init:  40% [660s]
+    init:  50% [819s]
+    init:  60% [984s]
+    init:  70% [1146s]
+    init:  80% [1304s]
+    init:  90% [1460s]
+    init: 100% [1609s]
+  init: 25100182 resolved [1758.2s]
+  level 0: 25100182 processed, 372108636 resolved [1780.2s]
+  level 1: 372108636 processed, 302793225 resolved [1810.0s]
+  level 2: 302793225 processed, 2478807004 resolved [1847.4s]
+  level 3: 2478807004 processed, 1333863027 resolved [1922.6s]
+  level 4: 1333863027 processed, 6448603878 resolved [2008.2s]
+  level 10: 6619191815 processed, 11041525119 resolved [3378.4s]
+  level 20: 1802868976 processed, 1640214465 resolved [5143.1s]
+  level 30: 134406767 processed, 101046925 resolved [5581.3s]
+  level 40: 3031416 processed, 2174914 resolved [5801.0s]
+  level 50: 55317 processed, 27178 resolved [6010.7s]
+  level 60: 123 processed, 320 resolved [6218.7s]
+  level 70: 20 processed, 42 resolved [6424.6s]
+  level 71: 42 processed, 0 resolved [6445.3s]
+  solve done: 71 levels | mover-WIN 67913864198  DRAW 820817308  mover-LOSS 40458091964 | root WIN (dist 30) [6469.9s]
+  by colour:  black wins 53897648523  draw 820817308  white wins 54474307639
+root: WIN, distance to end 30
+
+dumped 109192773470 values to /media/kiefer/win1tb/go/markov-5x5-komi0.5-benson0-densesym1-wdl2.bin (27.3 GB) [16.7s]
+
+Results after each first move (B = black wins, W = white wins, D = draw):
+
+black to move, empty board
+ W   W   W   W   W
+ W   D   B   D   W
+ W   B   B   B   W
+ W   D   B   D   W
+ W   W   W   W   W
+pass: W    (ends)
+
+White's replies:
+
+white to move after B 0,0   white to move after B 0,1   white to move after B 0,2   white to move after B 0,3   white to move after B 0,4
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+ B   D   W   D   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   D   W   D   B
+ B   W   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   W   B
+ B   D   W   D   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   D   W   D   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 1,0   white to move after B 1,1   white to move after B 1,2   white to move after B 1,3   white to move after B 1,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+ B   B   W   B   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   B   W   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 2,0   white to move after B 2,1   white to move after B 2,2   white to move after B 2,3   white to move after B 2,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 3,0   white to move after B 3,1   white to move after B 3,2   white to move after B 3,3   white to move after B 3,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   W   B   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   B   W   B   B
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 4,0   white to move after B 4,1   white to move after B 4,2   white to move after B 4,3   white to move after B 4,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   D   W   D   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   D   W   D   B
+ B   W   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   W   B
+ B   D   W   D   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   D   W   D   B
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
++ g++ -std=c++20 -O3 -march=native -fopenmp -DRM=5 -DRN=5 -DKOMI=1.5f -DREF_USE_BENSON=0 test_ref_retro_dense_run.cpp -o out
++ ./out -d /media/kiefer/win1tb/go/auto -R 0
+DenseRetro 5x5 komi 1.5 (Benson 0)
+  threads: 32
+  index: 51790408755 boards, 5611955960 ko states, 109192773470 states, 6 ko tiers | 23669.4 MB index, 72795.2 MB values (5 bits/state) [140.9s]
+    init:  10% [172s]
+    init:  20% [339s]
+    init:  30% [501s]
+    init:  40% [662s]
+    init:  50% [821s]
+    init:  60% [985s]
+    init:  70% [1147s]
+    init:  80% [1305s]
+    init:  90% [1461s]
+    init: 100% [1611s]
+  init: 24934537 resolved [1761.1s]
+  level 0: 24934537 processed, 370026976 resolved [1783.2s]
+  level 1: 370026976 processed, 300627865 resolved [1813.0s]
+  level 2: 300627865 processed, 2462949047 resolved [1850.4s]
+  level 3: 2462949047 processed, 1323696887 resolved [1925.6s]
+  level 4: 1323696887 processed, 6404611407 resolved [2011.2s]
+  level 10: 6553826459 processed, 10965793850 resolved [3381.8s]
+  level 20: 1866038009 processed, 1709851594 resolved [5152.5s]
+  level 30: 144139046 processed, 109733160 resolved [5599.4s]
+  level 40: 3209419 processed, 2317771 resolved [5820.9s]
+  level 50: 104707 processed, 49670 resolved [6030.5s]
+  level 60: 209 processed, 214 resolved [6238.6s]
+  level 70: 121 processed, 254 resolved [6444.5s]
+  level 73: 30 processed, 0 resolved [6505.9s]
+  solve done: 73 levels | mover-WIN 67918100086  DRAW 822449207  mover-LOSS 40452224177 | root WIN (dist 30) [6530.1s]
+  by colour:  black wins 52232551040  draw 822449207  white wins 56137773223
+root: WIN, distance to end 30
+
+dumped 109192773470 values to /media/kiefer/win1tb/go/markov-5x5-komi1.5-benson0-densesym1-wdl2.bin (27.3 GB) [15.4s]
+
+Results after each first move (B = black wins, W = white wins, D = draw):
+
+black to move, empty board
+ W   W   W   W   W
+ W   D   B   D   W
+ W   B   B   B   W
+ W   D   B   D   W
+ W   W   W   W   W
+pass: W    (ends)
+
+White's replies:
+
+white to move after B 0,0   white to move after B 0,1   white to move after B 0,2   white to move after B 0,3   white to move after B 0,4
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+ B   D   W   W   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   W   W   D   B
+ B   W   W   W   B           B   B   W   W   B           B   B   W   B   B           B   W   W   B   B           B   W   W   W   B
+ B   W   W   W   B           B   B   W   B   B           B   B   B   B   B           B   B   W   B   B           B   W   W   W   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 1,0   white to move after B 1,1   white to move after B 1,2   white to move after B 1,3   white to move after B 1,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+ B   B   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   B   B
+ B   B   W   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   W   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 2,0   white to move after B 2,1   white to move after B 2,2   white to move after B 2,3   white to move after B 2,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 3,0   white to move after B 3,1   white to move after B 3,2   white to move after B 3,3   white to move after B 3,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   W   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   W   B   B
+ B   B   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   B   B
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 4,0   white to move after B 4,1   white to move after B 4,2   white to move after B 4,3   white to move after B 4,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   W   W   W   B           B   B   W   B   B           B   B   B   B   B           B   B   W   B   B           B   W   W   W   B
+ B   W   W   W   B           B   B   W   W   B           B   B   W   B   B           B   W   W   B   B           B   W   W   W   B
+ B   D   W   W   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   W   W   D   B
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
++ g++ -std=c++20 -O3 -march=native -fopenmp -DRM=5 -DRN=5 -DKOMI=2.5f -DREF_USE_BENSON=0 test_ref_retro_dense_run.cpp -o out
++ ./out -d /media/kiefer/win1tb/go/auto -R 0
+DenseRetro 5x5 komi 2.5 (Benson 0)
+  threads: 32
+  index: 51790408755 boards, 5611955960 ko states, 109192773470 states, 6 ko tiers | 23669.4 MB index, 72795.2 MB values (5 bits/state) [140.1s]
+    init:  10% [173s]
+    init:  20% [342s]
+    init:  30% [504s]
+    init:  40% [666s]
+    init:  50% [825s]
+    init:  60% [990s]
+    init:  70% [1152s]
+    init:  80% [1311s]
+    init:  90% [1466s]
+    init: 100% [1615s]
+  init: 24561490 resolved [1764.7s]
+  level 0: 24561490 processed, 365528335 resolved [1786.6s]
+  level 1: 365528335 processed, 295975205 resolved [1815.9s]
+  level 2: 295975205 processed, 2428822996 resolved [1853.0s]
+  level 3: 2428822996 processed, 1301654272 resolved [1926.3s]
+  level 4: 1301654272 processed, 6306742032 resolved [2010.5s]
+  level 10: 6495022615 processed, 10962778429 resolved [3357.0s]
+  level 20: 1874973896 processed, 1729078903 resolved [5123.8s]
+  level 30: 152730579 processed, 116375268 resolved [5568.4s]
+  level 40: 3462732 processed, 2473883 resolved [5788.1s]
+  level 50: 141622 processed, 73973 resolved [5994.5s]
+  level 60: 608 processed, 588 resolved [6200.3s]
+  level 70: 111 processed, 233 resolved [6406.2s]
+  level 73: 30 processed, 0 resolved [6467.5s]
+  solve done: 73 levels | mover-WIN 67891293605  DRAW 878401135  mover-LOSS 40423078730 | root WIN (dist 30) [6491.9s]
+  by colour:  black wins 51692332881  draw 878401135  white wins 56622039454
+root: WIN, distance to end 30
+
+dumped 109192773470 values to /media/kiefer/win1tb/go/markov-5x5-komi2.5-benson0-densesym1-wdl2.bin (27.3 GB) [16.8s]
+
+Results after each first move (B = black wins, W = white wins, D = draw):
+
+black to move, empty board
+ W   W   W   W   W
+ W   D   B   D   W
+ W   B   B   B   W
+ W   D   B   D   W
+ W   W   W   W   W
+pass: W    (ends)
+
+White's replies:
+
+white to move after B 0,0   white to move after B 0,1   white to move after B 0,2   white to move after B 0,3   white to move after B 0,4
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+ B   W   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   W   B
+ B   W   W   W   B           B   B   W   W   B           B   B   W   B   B           B   W   W   B   B           B   W   W   W   B
+ B   W   W   W   B           B   B   W   B   B           B   B   B   B   B           B   B   W   B   B           B   W   W   W   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 1,0   white to move after B 1,1   white to move after B 1,2   white to move after B 1,3   white to move after B 1,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+ B   D   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   D   B
+ B   B   W   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   W   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 2,0   white to move after B 2,1   white to move after B 2,2   white to move after B 2,3   white to move after B 2,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 3,0   white to move after B 3,1   white to move after B 3,2   white to move after B 3,3   white to move after B 3,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   W   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   W   B   B
+ B   D   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   D   B
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 4,0   white to move after B 4,1   white to move after B 4,2   white to move after B 4,3   white to move after B 4,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   W   W   W   B           B   B   W   B   B           B   B   B   B   B           B   B   W   B   B           B   W   W   W   B
+ B   W   W   W   B           B   B   W   W   B           B   B   W   B   B           B   W   W   B   B           B   W   W   W   B
+ B   W   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   W   B
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
++ g++ -std=c++20 -O3 -march=native -fopenmp -DRM=5 -DRN=5 -DKOMI=3.5f -DREF_USE_BENSON=0 test_ref_retro_dense_run.cpp -o out
++ ./out -d /media/kiefer/win1tb/go/auto -R 0
+DenseRetro 5x5 komi 3.5 (Benson 0)
+  threads: 32
+  index: 51790408755 boards, 5611955960 ko states, 109192773470 states, 6 ko tiers | 23669.4 MB index, 72795.2 MB values (5 bits/state) [139.5s]
+    init:  10% [170s]
+    init:  20% [337s]
+    init:  30% [496s]
+    init:  40% [657s]
+    init:  50% [814s]
+    init:  60% [978s]
+    init:  70% [1138s]
+    init:  80% [1295s]
+    init:  90% [1449s]
+    init: 100% [1597s]
+  init: 24071786 resolved [1745.7s]
+  level 0: 24071786 processed, 359248520 resolved [1767.6s]
+  level 1: 359248520 processed, 289620045 resolved [1796.7s]
+  level 2: 289620045 processed, 2381942913 resolved [1833.6s]
+  level 3: 2381942913 processed, 1272258723 resolved [1905.6s]
+  level 4: 1272258723 processed, 6179510618 resolved [1988.2s]
+  level 10: 6318749214 processed, 10760785596 resolved [3298.3s]
+  level 20: 2040774217 processed, 1924498941 resolved [5051.6s]
+  level 30: 173049468 processed, 133632190 resolved [5521.8s]
+  level 40: 3995810 processed, 2874543 resolved [5742.4s]
+  level 50: 171915 processed, 93242 resolved [5951.0s]
+  level 60: 2431 processed, 1836 resolved [6158.8s]
+  level 70: 9 processed, 16 resolved [6368.5s]
+  level 73: 2 processed, 0 resolved [6430.8s]
+  solve done: 73 levels | mover-WIN 67912211974  DRAW 883437752  mover-LOSS 40397123744 | root WIN (dist 34) [6455.0s]
+  by colour:  black wins 50329915681  draw 883437752  white wins 57979420037
+root: WIN, distance to end 34
+
+dumped 109192773470 values to /media/kiefer/win1tb/go/markov-5x5-komi3.5-benson0-densesym1-wdl2.bin (27.3 GB) [17.6s]
+
+Results after each first move (B = black wins, W = white wins, D = draw):
+
+black to move, empty board
+ W   W   W   W   W
+ W   W   W   W   W
+ W   W   B   W   W
+ W   W   W   W   W
+ W   W   W   W   W
+pass: W    (ends)
+
+White's replies:
+
+white to move after B 0,0   white to move after B 0,1   white to move after B 0,2   white to move after B 0,3   white to move after B 0,4
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+ B   W   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   W   B
+ B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B
+ B   W   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   W   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 1,0   white to move after B 1,1   white to move after B 1,2   white to move after B 1,3   white to move after B 1,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   D   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   D   B
+ B   B   W   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   W   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 2,0   white to move after B 2,1   white to move after B 2,2   white to move after B 2,3   white to move after B 2,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   W   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   W   B   B
+  X  B   W   W   B           B    X  W   B   B           B   B    X  B   B           B   B   W    X  B           B   W   W   B    X
+ B   B   W   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   W   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 3,0   white to move after B 3,1   white to move after B 3,2   white to move after B 3,3   white to move after B 3,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   W   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   W   B   B
+ B   D   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   D   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 4,0   white to move after B 4,1   white to move after B 4,2   white to move after B 4,3   white to move after B 4,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   W   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   W   B
+ B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B
+ B   W   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   W   B
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
++ g++ -std=c++20 -O3 -march=native -fopenmp -DRM=5 -DRN=5 -DKOMI=4.5f -DREF_USE_BENSON=0 test_ref_retro_dense_run.cpp -o out
++ ./out -d /media/kiefer/win1tb/go/auto -R 0
+DenseRetro 5x5 komi 4.5 (Benson 0)
+  threads: 32
+  index: 51790408755 boards, 5611955960 ko states, 109192773470 states, 6 ko tiers | 23669.4 MB index, 72795.2 MB values (5 bits/state) [139.7s]
+    init:  10% [171s]
+    init:  20% [338s]
+    init:  30% [498s]
+    init:  40% [659s]
+    init:  50% [818s]
+    init:  60% [982s]
+    init:  70% [1143s]
+    init:  80% [1301s]
+    init:  90% [1456s]
+    init: 100% [1604s]
+  init: 23353647 resolved [1752.8s]
+  level 0: 23353647 processed, 350302906 resolved [1774.8s]
+  level 1: 350302906 processed, 280718507 resolved [1803.8s]
+  level 2: 280718507 processed, 2316229850 resolved [1840.4s]
+  level 3: 2316229850 processed, 1231374816 resolved [1911.1s]
+  level 4: 1231374816 processed, 6000824017 resolved [1992.9s]
+  level 10: 6216389902 processed, 10744953922 resolved [3284.8s]
+  level 20: 2071528002 processed, 1972301458 resolved [5065.2s]
+  level 30: 187957165 processed, 145694361 resolved [5546.1s]
+  level 40: 4440480 processed, 3152344 resolved [5771.8s]
+  level 50: 193585 processed, 107700 resolved [5980.6s]
+  level 60: 2571 processed, 1737 resolved [6188.5s]
+  level 70: 9 processed, 16 resolved [6396.3s]
+  level 73: 2 processed, 0 resolved [6457.5s]
+  solve done: 73 levels | mover-WIN 67881327032  DRAW 951361168  mover-LOSS 40360085270 | root WIN (dist 34) [6481.8s]
+  by colour:  black wins 49912106606  draw 951361168  white wins 58329305696
+root: WIN, distance to end 34
+
+dumped 109192773470 values to /media/kiefer/win1tb/go/markov-5x5-komi4.5-benson0-densesym1-wdl2.bin (27.3 GB) [18.0s]
+
+Results after each first move (B = black wins, W = white wins, D = draw):
+
+black to move, empty board
+ W   W   W   W   W
+ W   W   W   W   W
+ W   W   B   W   W
+ W   W   W   W   W
+ W   W   W   W   W
+pass: W    (ends)
+
+White's replies:
+
+white to move after B 0,0   white to move after B 0,1   white to move after B 0,2   white to move after B 0,3   white to move after B 0,4
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+ B   W   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   W   B
+ B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B
+ B   W   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   W   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 1,0   white to move after B 1,1   white to move after B 1,2   white to move after B 1,3   white to move after B 1,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   D   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   D   B
+ B   B   W   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   W   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 2,0   white to move after B 2,1   white to move after B 2,2   white to move after B 2,3   white to move after B 2,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   W   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   W   B   B
+  X  B   W   W   B           B    X  W   B   B           B   B    X  B   B           B   B   W    X  B           B   W   W   B    X
+ B   B   W   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   W   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 3,0   white to move after B 3,1   white to move after B 3,2   white to move after B 3,3   white to move after B 3,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   W   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   W   B   B
+ B   D   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   D   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 4,0   white to move after B 4,1   white to move after B 4,2   white to move after B 4,3   white to move after B 4,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   W   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   W   B
+ B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B
+ B   W   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   W   B
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
++ g++ -std=c++20 -O3 -march=native -fopenmp -DRM=5 -DRN=5 -DKOMI=5.5f -DREF_USE_BENSON=0 test_ref_retro_dense_run.cpp -o out
++ ./out -d /media/kiefer/win1tb/go/auto -R 0
+DenseRetro 5x5 komi 5.5 (Benson 0)
+  threads: 32
+  index: 51790408755 boards, 5611955960 ko states, 109192773470 states, 6 ko tiers | 23669.4 MB index, 72795.2 MB values (5 bits/state) [139.9s]
+    init:  10% [171s]
+    init:  20% [337s]
+    init:  30% [498s]
+    init:  40% [658s]
+    init:  50% [817s]
+    init:  60% [980s]
+    init:  70% [1141s]
+    init:  80% [1298s]
+    init:  90% [1453s]
+    init: 100% [1601s]
+  init: 22574319 resolved [1749.9s]
+  level 0: 22574319 processed, 339935337 resolved [1771.8s]
+  level 1: 339935337 processed, 270792443 resolved [1800.7s]
+  level 2: 270792443 processed, 2241815074 resolved [1837.0s]
+  level 3: 2241815074 processed, 1186964665 resolved [1906.2s]
+  level 4: 1186964665 processed, 5808381496 resolved [1985.6s]
+  level 10: 5971693324 processed, 10463353621 resolved [3237.8s]
+  level 20: 2279272154 processed, 2226064857 resolved [5023.4s]
+  level 30: 219961698 processed, 174249363 resolved [5539.4s]
+  level 40: 5637957 processed, 4124777 resolved [5769.4s]
+  level 50: 200958 processed, 113843 resolved [5980.6s]
+  level 60: 3206 processed, 1847 resolved [6191.4s]
+  level 70: 20 processed, 64 resolved [6401.1s]
+  level 77: 2 processed, 0 resolved [6545.6s]
+  solve done: 77 levels | mover-WIN 67896022168  DRAW 955514992  mover-LOSS 40341236310 | root WIN (dist 38) [6570.0s]
+  by colour:  black wins 49115499511  draw 955514992  white wins 59121758967
+root: WIN, distance to end 38
+
+dumped 109192773470 values to /media/kiefer/win1tb/go/markov-5x5-komi5.5-benson0-densesym1-wdl2.bin (27.3 GB) [18.4s]
+
+Results after each first move (B = black wins, W = white wins, D = draw):
+
+black to move, empty board
+ W   W   W   W   W
+ W   W   W   W   W
+ W   W   B   W   W
+ W   W   W   W   W
+ W   W   W   W   W
+pass: W    (ends)
+
+White's replies:
+
+white to move after B 0,0   white to move after B 0,1   white to move after B 0,2   white to move after B 0,3   white to move after B 0,4
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+ B   W   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   W   B
+ B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B
+ B   W   W   W   B           B   B   W   D   B           B   W   W   W   B           B   D   W   B   B           B   W   W   W   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 1,0   white to move after B 1,1   white to move after B 1,2   white to move after B 1,3   white to move after B 1,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   D   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   D   B
+ B   B   W   D   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   D   W   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 2,0   white to move after B 2,1   white to move after B 2,2   white to move after B 2,3   white to move after B 2,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   W   W   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   W   W   B   B
+  X  B   W   W   B           B    X  W   B   B           B   B    X  B   B           B   B   W    X  B           B   W   W   B    X
+ B   B   W   W   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   W   W   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 3,0   white to move after B 3,1   white to move after B 3,2   white to move after B 3,3   white to move after B 3,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   W   D   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   D   W   B   B
+ B   D   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   D   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 4,0   white to move after B 4,1   white to move after B 4,2   white to move after B 4,3   white to move after B 4,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   W   W   W   B           B   B   W   D   B           B   W   W   W   B           B   D   W   B   B           B   W   W   W   B
+ B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B
+ B   W   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   W   B
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
++ g++ -std=c++20 -O3 -march=native -fopenmp -DRM=5 -DRN=5 -DKOMI=6.5f -DREF_USE_BENSON=0 test_ref_retro_dense_run.cpp -o out
++ ./out -d /media/kiefer/win1tb/go/auto -R 0
+DenseRetro 5x5 komi 6.5 (Benson 0)
+  threads: 32
+  index: 51790408755 boards, 5611955960 ko states, 109192773470 states, 6 ko tiers | 23669.4 MB index, 72795.2 MB values (5 bits/state) [140.2s]
+    init:  10% [172s]
+    init:  20% [339s]
+    init:  30% [500s]
+    init:  40% [662s]
+    init:  50% [821s]
+    init:  60% [985s]
+    init:  70% [1147s]
+    init:  80% [1305s]
+    init:  90% [1460s]
+    init: 100% [1609s]
+  init: 21594750 resolved [1758.0s]
+  level 0: 21594750 processed, 327152748 resolved [1779.9s]
+  level 1: 327152748 processed, 258702094 resolved [1808.5s]
+  level 2: 258702094 processed, 2151692115 resolved [1844.6s]
+  level 3: 2151692115 processed, 1133535040 resolved [1912.2s]
+  level 4: 1133535040 processed, 5578833580 resolved [1989.7s]
+  level 10: 5848627025 processed, 10418460536 resolved [3223.0s]
+  level 20: 2342332662 processed, 2317355523 resolved [5061.1s]
+  level 30: 232930722 processed, 185300886 resolved [5596.5s]
+  level 40: 5937409 processed, 4325968 resolved [5827.8s]
+  level 50: 204974 processed, 115860 resolved [6039.1s]
+  level 60: 3256 processed, 1854 resolved [6249.9s]
+  level 70: 20 processed, 64 resolved [6457.8s]
+  level 77: 2 processed, 0 resolved [6604.6s]
+  solve done: 77 levels | mover-WIN 67867777683  DRAW 1022571018  mover-LOSS 40302424769 | root WIN (dist 38) [6629.7s]
+  by colour:  black wins 48862529271  draw 1022571018  white wins 59307673181
+root: WIN, distance to end 38
+
+dumped 109192773470 values to /media/kiefer/win1tb/go/markov-5x5-komi6.5-benson0-densesym1-wdl2.bin (27.3 GB) [18.3s]
+
+Results after each first move (B = black wins, W = white wins, D = draw):
+
+black to move, empty board
+ W   W   W   W   W
+ W   W   W   W   W
+ W   W   B   W   W
+ W   W   W   W   W
+ W   W   W   W   W
+pass: W    (ends)
+
+White's replies:
+
+white to move after B 0,0   white to move after B 0,1   white to move after B 0,2   white to move after B 0,3   white to move after B 0,4
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+ B   W   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   W   B
+ B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B
+ B   W   W   W   B           B   B   W   D   B           B   W   W   W   B           B   D   W   B   B           B   W   W   W   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 1,0   white to move after B 1,1   white to move after B 1,2   white to move after B 1,3   white to move after B 1,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   D   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   D   B
+ B   B   W   D   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   D   W   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 2,0   white to move after B 2,1   white to move after B 2,2   white to move after B 2,3   white to move after B 2,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   W   W   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   W   W   B   B
+  X  B   W   W   B           B    X  W   B   B           B   B    X  B   B           B   B   W    X  B           B   W   W   B    X
+ B   B   W   W   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   W   W   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 3,0   white to move after B 3,1   white to move after B 3,2   white to move after B 3,3   white to move after B 3,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   W   D   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   D   W   B   B
+ B   D   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   D   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 4,0   white to move after B 4,1   white to move after B 4,2   white to move after B 4,3   white to move after B 4,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   W   W   W   B           B   B   W   D   B           B   W   W   W   B           B   D   W   B   B           B   W   W   W   B
+ B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B
+ B   W   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   W   B
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
++ g++ -std=c++20 -O3 -march=native -fopenmp -DRM=5 -DRN=5 -DKOMI=7.5f -DREF_USE_BENSON=0 test_ref_retro_dense_run.cpp -o out
++ ./out -d /media/kiefer/win1tb/go/auto -R 0
+DenseRetro 5x5 komi 7.5 (Benson 0)
+  threads: 32
+  index: 51790408755 boards, 5611955960 ko states, 109192773470 states, 6 ko tiers | 23669.4 MB index, 72795.2 MB values (5 bits/state) [144.0s]
+    init:  10% [174s]
+    init:  20% [343s]
+    init:  30% [504s]
+    init:  40% [668s]
+    init:  50% [828s]
+    init:  60% [993s]
+    init:  70% [1155s]
+    init:  80% [1313s]
+    init:  90% [1470s]
+    init: 100% [1619s]
+  init: 20617117 resolved [1773.1s]
+  level 0: 20617117 processed, 313484602 resolved [1795.7s]
+  level 1: 313484602 processed, 246489970 resolved [1824.9s]
+  level 2: 246489970 processed, 2057769883 resolved [1860.3s]
+  level 3: 2057769883 processed, 1080510983 resolved [1927.0s]
+  level 4: 1080510983 processed, 5347217437 resolved [2003.0s]
+  level 10: 5592423336 processed, 10135497639 resolved [3199.4s]
+  level 20: 2536031982 processed, 2572160563 resolved [5066.6s]
+  level 30: 260373670 processed, 210150543 resolved [5639.4s]
+  level 40: 6803700 processed, 5036887 resolved [5880.2s]
+  level 50: 213831 processed, 125253 resolved [6099.8s]
+  level 60: 3602 processed, 2026 resolved [6317.6s]
+  level 70: 20 processed, 64 resolved [6533.3s]
+  level 77: 2 processed, 0 resolved [6683.4s]
+  solve done: 77 levels | mover-WIN 67883893766  DRAW 1030078231  mover-LOSS 40278801473 | root WIN (dist 38) [6708.2s]
+  by colour:  black wins 48467114975  draw 1030078231  white wins 59695580264
+root: WIN, distance to end 38
+
+dumped 109192773470 values to /media/kiefer/win1tb/go/markov-5x5-komi7.5-benson0-densesym1-wdl2.bin (27.3 GB) [19.8s]
+
+Results after each first move (B = black wins, W = white wins, D = draw):
+
+black to move, empty board
+ W   W   W   W   W
+ W   W   W   W   W
+ W   W   B   W   W
+ W   W   W   W   W
+ W   W   W   W   W
+pass: W    (ends)
+
+White's replies:
+
+white to move after B 0,0   white to move after B 0,1   white to move after B 0,2   white to move after B 0,3   white to move after B 0,4
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+ B   W   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   W   B
+ B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B
+ B   W   W   W   B           B   B   W   D   B           B   W   W   W   B           B   D   W   B   B           B   W   W   W   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 1,0   white to move after B 1,1   white to move after B 1,2   white to move after B 1,3   white to move after B 1,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   D   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   D   B
+ B   B   W   D   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   D   W   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 2,0   white to move after B 2,1   white to move after B 2,2   white to move after B 2,3   white to move after B 2,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   W   W   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   W   W   B   B
+  X  B   W   W   B           B    X  W   B   B           B   B    X  B   B           B   B   W    X  B           B   W   W   B    X
+ B   B   W   W   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   W   W   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 3,0   white to move after B 3,1   white to move after B 3,2   white to move after B 3,3   white to move after B 3,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   W   D   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   D   W   B   B
+ B   D   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   D   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 4,0   white to move after B 4,1   white to move after B 4,2   white to move after B 4,3   white to move after B 4,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   W   W   W   B           B   B   W   D   B           B   W   W   W   B           B   D   W   B   B           B   W   W   W   B
+ B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B
+ B   W   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   W   B
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
++ g++ -std=c++20 -O3 -march=native -fopenmp -DRM=5 -DRN=5 -DKOMI=8.5f -DREF_USE_BENSON=0 test_ref_retro_dense_run.cpp -o out
++ ./out -d /media/kiefer/win1tb/go/auto -R 0
+DenseRetro 5x5 komi 8.5 (Benson 0)
+  threads: 32
+  index: 51790408755 boards, 5611955960 ko states, 109192773470 states, 6 ko tiers | 23669.4 MB index, 72795.2 MB values (5 bits/state) [143.2s]
+    init:  10% [178s]
+    init:  20% [351s]
+    init:  30% [518s]
+    init:  40% [685s]
+    init:  50% [848s]
+    init:  60% [1019s]
+    init:  70% [1186s]
+    init:  80% [1349s]
+    init:  90% [1511s]
+    init: 100% [1666s]
+  init: 19518541 resolved [1819.1s]
+  level 0: 19518541 processed, 298336460 resolved [1843.6s]
+  level 1: 298336460 processed, 233158282 resolved [1874.2s]
+  level 2: 233158282 processed, 1956289476 resolved [1910.7s]
+  level 3: 1956289476 processed, 1023904763 resolved [1977.8s]
+  level 4: 1023904763 processed, 5102810363 resolved [2054.8s]
+  level 10: 5461816495 processed, 10057341043 resolved [3241.8s]
+  level 20: 2619788232 processed, 2690048361 resolved [5148.6s]
+  level 30: 269419615 processed, 218497485 resolved [5742.7s]
+  level 40: 7040756 processed, 5189486 resolved [5994.7s]
+  level 50: 220866 processed, 128830 resolved [6225.7s]
+  level 60: 3590 processed, 2027 resolved [6458.1s]
+  level 70: 20 processed, 64 resolved [6687.3s]
+  level 77: 2 processed, 0 resolved [6847.6s]
+  solve done: 77 levels | mover-WIN 67871040009  DRAW 1065049983  mover-LOSS 40256683478 | root WIN (dist 38) [6871.9s]
+  by colour:  black wins 48360824505  draw 1065049983  white wins 59766898982
+root: WIN, distance to end 38
+
+dumped 109192773470 values to /media/kiefer/win1tb/go/markov-5x5-komi8.5-benson0-densesym1-wdl2.bin (27.3 GB) [21.5s]
+
+Results after each first move (B = black wins, W = white wins, D = draw):
+
+black to move, empty board
+ W   W   W   W   W
+ W   W   W   W   W
+ W   W   B   W   W
+ W   W   W   W   W
+ W   W   W   W   W
+pass: W    (ends)
+
+White's replies:
+
+white to move after B 0,0   white to move after B 0,1   white to move after B 0,2   white to move after B 0,3   white to move after B 0,4
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+ B   W   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   W   B
+ B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B
+ B   W   W   W   B           B   B   W   D   B           B   W   W   W   B           B   D   W   B   B           B   W   W   W   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 1,0   white to move after B 1,1   white to move after B 1,2   white to move after B 1,3   white to move after B 1,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   D   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   D   B
+ B   B   W   D   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   D   W   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 2,0   white to move after B 2,1   white to move after B 2,2   white to move after B 2,3   white to move after B 2,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   W   W   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   W   W   B   B
+  X  B   W   W   B           B    X  W   B   B           B   B    X  B   B           B   B   W    X  B           B   W   W   B    X
+ B   B   W   W   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   W   W   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 3,0   white to move after B 3,1   white to move after B 3,2   white to move after B 3,3   white to move after B 3,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   W   D   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   D   W   B   B
+ B   D   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   D   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 4,0   white to move after B 4,1   white to move after B 4,2   white to move after B 4,3   white to move after B 4,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   W   W   W   B           B   B   W   D   B           B   W   W   W   B           B   D   W   B   B           B   W   W   W   B
+ B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B
+ B   W   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   W   B
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
++ g++ -std=c++20 -O3 -march=native -fopenmp -DRM=5 -DRN=5 -DKOMI=9.5f -DREF_USE_BENSON=0 test_ref_retro_dense_run.cpp -o out
++ ./out -d /media/kiefer/win1tb/go/auto -R 0
+DenseRetro 5x5 komi 9.5 (Benson 0)
+  threads: 32
+  index: 51790408755 boards, 5611955960 ko states, 109192773470 states, 6 ko tiers | 23669.4 MB index, 72795.2 MB values (5 bits/state) [143.4s]
+    init:  10% [177s]
+    init:  20% [350s]
+    init:  30% [516s]
+    init:  40% [683s]
+    init:  50% [848s]
+    init:  60% [1018s]
+    init:  70% [1184s]
+    init:  80% [1347s]
+    init:  90% [1509s]
+    init: 100% [1664s]
+  init: 18503328 resolved [1816.5s]
+  level 0: 18503328 processed, 283228426 resolved [1840.7s]
+  level 1: 283228426 processed, 220532033 resolved [1870.5s]
+  level 2: 220532033 processed, 1855880379 resolved [1906.0s]
+  level 3: 1855880379 processed, 969528166 resolved [1970.0s]
+  level 4: 969528166 processed, 4860029146 resolved [2042.6s]
+  level 10: 5232137000 processed, 9803257129 resolved [3188.3s]
+  level 20: 2778710095 processed, 2927697566 resolved [5131.0s]
+  level 30: 294577226 processed, 241672957 resolved [5767.0s]
+  level 40: 7663316 processed, 5736339 resolved [6023.8s]
+  level 50: 231787 processed, 133104 resolved [6256.0s]
+  level 60: 3696 processed, 2266 resolved [6487.2s]
+  level 70: 279 processed, 396 resolved [6717.8s]
+  level 77: 2 processed, 0 resolved [6879.8s]
+  solve done: 77 levels | mover-WIN 67885908396  DRAW 1075836980  mover-LOSS 40231028094 | root WIN (dist 38) [6904.4s]
+  by colour:  black wins 48171959596  draw 1075836980  white wins 59944976894
+root: WIN, distance to end 38
+
+dumped 109192773470 values to /media/kiefer/win1tb/go/markov-5x5-komi9.5-benson0-densesym1-wdl2.bin (27.3 GB) [16.2s]
+
+Results after each first move (B = black wins, W = white wins, D = draw):
+
+black to move, empty board
+ W   W   W   W   W
+ W   W   W   W   W
+ W   W   B   W   W
+ W   W   W   W   W
+ W   W   W   W   W
+pass: W    (ends)
+
+White's replies:
+
+white to move after B 0,0   white to move after B 0,1   white to move after B 0,2   white to move after B 0,3   white to move after B 0,4
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+ B   W   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   W   B
+ B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B
+ B   W   W   W   B           B   B   W   D   B           B   W   W   W   B           B   D   W   B   B           B   W   W   W   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 1,0   white to move after B 1,1   white to move after B 1,2   white to move after B 1,3   white to move after B 1,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   D   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   D   B
+ B   B   W   D   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   D   W   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 2,0   white to move after B 2,1   white to move after B 2,2   white to move after B 2,3   white to move after B 2,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   W   W   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   W   W   B   B
+  X  B   W   W   B           B    X  W   B   B           B   B    X  B   B           B   B   W    X  B           B   W   W   B    X
+ B   B   W   W   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   W   W   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 3,0   white to move after B 3,1   white to move after B 3,2   white to move after B 3,3   white to move after B 3,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   W   D   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   D   W   B   B
+ B   D   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   D   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 4,0   white to move after B 4,1   white to move after B 4,2   white to move after B 4,3   white to move after B 4,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   W   W   W   B           B   B   W   D   B           B   W   W   W   B           B   D   W   B   B           B   W   W   W   B
+ B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B
+ B   W   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   W   B
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
++ g++ -std=c++20 -O3 -march=native -fopenmp -DRM=5 -DRN=5 -DKOMI=10.5f -DREF_USE_BENSON=0 test_ref_retro_dense_run.cpp -o out
++ ./out -d /media/kiefer/win1tb/go/auto -R 0
+DenseRetro 5x5 komi 10.5 (Benson 0)
+  threads: 32
+  index: 51790408755 boards, 5611955960 ko states, 109192773470 states, 6 ko tiers | 23669.4 MB index, 72795.2 MB values (5 bits/state) [145.1s]
+    init:  10% [178s]
+    init:  20% [352s]
+    init:  30% [519s]
+    init:  40% [688s]
+    init:  50% [853s]
+    init:  60% [1024s]
+    init:  70% [1194s]
+    init:  80% [1357s]
+    init:  90% [1518s]
+    init: 100% [1675s]
+  init: 17461250 resolved [1829.8s]
+  level 0: 17461250 processed, 267978434 resolved [1854.2s]
+  level 1: 267978434 processed, 208302224 resolved [1884.5s]
+  level 2: 208302224 processed, 1758641185 resolved [1919.7s]
+  level 3: 1758641185 processed, 919710551 resolved [1981.7s]
+  level 4: 919710551 processed, 4634497652 resolved [2051.6s]
+  level 10: 5084019996 processed, 9649493890 resolved [3153.4s]
+  level 20: 2889096360 processed, 3094159014 resolved [5121.0s]
+  level 30: 303093171 processed, 249455610 resolved [5771.0s]
+  level 40: 7895605 processed, 5926536 resolved [6028.4s]
+  level 50: 241907 processed, 138154 resolved [6260.2s]
+  level 60: 3670 processed, 2222 resolved [6490.0s]
+  level 70: 342 processed, 457 resolved [6719.2s]
+  level 79: 2 processed, 0 resolved [6925.0s]
+  solve done: 79 levels | mover-WIN 67882126839  DRAW 1088164978  mover-LOSS 40222481653 | root WIN (dist 40) [6949.3s]
+  by colour:  black wins 48144101367  draw 1088164978  white wins 59960507125
+root: WIN, distance to end 40
+
+dumped 109192773470 values to /media/kiefer/win1tb/go/markov-5x5-komi10.5-benson0-densesym1-wdl2.bin (27.3 GB) [15.9s]
+
+Results after each first move (B = black wins, W = white wins, D = draw):
+
+black to move, empty board
+ W   W   W   W   W
+ W   W   W   W   W
+ W   W   B   W   W
+ W   W   W   W   W
+ W   W   W   W   W
+pass: W    (ends)
+
+White's replies:
+
+white to move after B 0,0   white to move after B 0,1   white to move after B 0,2   white to move after B 0,3   white to move after B 0,4
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+ B   W   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   W   B
+ B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B
+ B   W   W   W   B           B   B   W   D   B           B   W   W   W   B           B   D   W   B   B           B   W   W   W   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 1,0   white to move after B 1,1   white to move after B 1,2   white to move after B 1,3   white to move after B 1,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   D   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   D   B
+ B   B   W   D   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   D   W   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 2,0   white to move after B 2,1   white to move after B 2,2   white to move after B 2,3   white to move after B 2,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   W   W   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   W   W   B   B
+  X  B   W   W   B           B    X  W   B   B           B   B    X  B   B           B   B   W    X  B           B   W   W   B    X
+ B   B   W   W   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   W   W   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 3,0   white to move after B 3,1   white to move after B 3,2   white to move after B 3,3   white to move after B 3,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   W   D   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   D   W   B   B
+ B   D   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   D   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 4,0   white to move after B 4,1   white to move after B 4,2   white to move after B 4,3   white to move after B 4,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   W   W   W   B           B   B   W   D   B           B   W   W   W   B           B   D   W   B   B           B   W   W   W   B
+ B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B
+ B   W   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   W   B
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+

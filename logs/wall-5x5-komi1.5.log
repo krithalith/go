@@ -1,0 +1,26 @@
+Wall-bound validation 5x5 komi 1.5 (Benson 0): region 3x5, 4 sides, dump /media/kiefer/win2025/go_hdd/markov-5x5-komi1.5-benson0-densesym1-wdl2.bin
+loaded 109192773470 states [445s], root WIN
+table: 14348907 region contents [446s]
+  black wall (us = white): 9174461 legal contents, 18879916 entries: black wins 17560013, draw 2000, white wins 1317903
+  white wall (us = black): 9174461 legal contents, 18879916 entries: black wins 483092, draw 2050, white wins 18394774
+
+checked 109192773470 states [632s]
+
+us = black against a white wall (komi 1.5 counts against us):
+  (state, side) pairs with a bound: 401426231283   (no bound: 35344862597, ko dropped: 11448919463)
+  VIOLATIONS: 0  = wall says win but X is a draw 0, wall says win but X is a loss 0, wall says draw but X is a loss 0
+  bound decides (wall position already a win): 9904974142 pairs; states decided by some side: 7370452125 of 52232551040 states we win (14.111%)
+  bound shows at least a draw on some side: 7391773449 of 53055000247 states we don't lose (13.932%)
+
+us = white against a black wall (komi 1.5 counts for us):
+  (state, side) pairs with a bound: 401426231283   (no bound: 35344862597, ko dropped: 11448919463)
+  VIOLATIONS: 0  = wall says win but X is a draw 0, wall says win but X is a loss 0, wall says draw but X is a loss 0
+  bound decides (wall position already a win): 27107130677 pairs; states decided by some side: 19328506686 of 56137773223 states we win (34.430%)
+  bound shows at least a draw on some side: 19347501183 of 56960222430 states we don't lose (33.967%)
+
+VARIANT (not part of the claim): region illegal against the wall -> remove our liberty-less chains, then look up
+  us = black: 35344862597 pairs, would decide 0; violations 0 = says win but X is a draw 0, says win but X is a loss 0, says draw but X is a loss 0
+  us = white: 35344862597 pairs, would decide 17142351; violations 0 = says win but X is a draw 0, says win but X is a loss 0, says draw but X is a loss 0
+  -> no violations for this komi
+
+claim holds for this komi: 0 violations

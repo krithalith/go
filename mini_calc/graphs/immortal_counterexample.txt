@@ -1,0 +1,40 @@
+# Counterexample to the immortal stone lemma without an immediate capture (white to move).
+# ./graph_go graphs/immortal_counterexample.txt -i x   -> komi -4.5 and -3.5: real draw, with the immortal stone on x black wins.
+n WA o
+n BA x
+n x .
+n y .
+n z1 .
+n z2 .
+n q1 X
+n q2 X
+n e1 X
+n e2 X
+n p .
+n q O
+n f1 X
+n f2 X
+n f3 X
+n t1 .
+n t2 .
+e x q1
+e x q2
+e y q1
+e y z1
+e y z2
+e y WA
+e q1 q2
+e q1 e1
+e q2 e1
+e q1 e2
+e q2 e2
+e p q
+e p WA
+e q BA
+e f1 f2
+e f2 f3
+e f1 t1
+e f3 t2
+e t1 WA
+e t2 BA
+p W

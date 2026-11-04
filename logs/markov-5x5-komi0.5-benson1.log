@@ -1,0 +1,76 @@
+DenseRetro 5x5 komi 24.5 (Benson 1)
+  threads: 32
+  Benson table [0.9s]
+  index: 51790408755 boards, 5611955960 ko states, 109192773470 states, 6 ko tiers | 23669.4 MB index, 72795.2 MB values (5 bits/state) [139.9s]
+    init:  10% [171s]
+    init:  20% [345s]
+    init:  30% [514s]
+    init:  40% [685s]
+    init:  50% [852s]
+    init:  60% [1022s]
+    init:  70% [1193s]
+    init:  80% [1359s]
+    init:  90% [1522s]
+    init: 100% [1679s]
+  init: 7963281868 resolved [1827.7s]
+  level 0: 7963281868 processed, 2573622185 resolved [2014.1s]
+  level 1: 2573622185 processed, 8230738893 resolved [2155.7s]
+  level 2: 8230738893 processed, 4090969932 resolved [2385.9s]
+  level 3: 4090969932 processed, 8214781416 resolved [2574.7s]
+  level 4: 8214781416 processed, 4825089058 resolved [2813.8s]
+  level 10: 5965277158 processed, 3717124303 resolved [3999.1s]
+  level 20: 2408058049 processed, 1523747509 resolved [5369.5s]
+  level 30: 177517941 processed, 100622904 resolved [5842.8s]
+  level 40: 5040707 processed, 3256524 resolved [6083.3s]
+  level 50: 124367 processed, 100991 resolved [6310.7s]
+  level 60: 653 processed, 296 resolved [6537.6s]
+  level 70: 23 processed, 20 resolved [6764.0s]
+  level 78: 2 processed, 0 resolved [6946.0s]
+  solve done: 78 levels | mover-WIN 67882511813  DRAW 1093761887  mover-LOSS 40216499770 | root WIN (dist 39) [6971.1s]
+  by colour:  black wins 48120665188  draw 1093761887  white wins 59978346395
+root: WIN, distance to end 39
+
+dumped 109192773470 values to /media/kiefer/win1tb/go/markov-5x5-komi24.5-benson1-densesym1-wdl2.bin (27.3 GB) [15.6s]
+
+Results after each first move (B = black wins, W = white wins, D = draw):
+
+black to move, empty board
+ W   W   W   W   W
+ W   W   W   W   W
+ W   W   B   W   W
+ W   W   W   W   W
+ W   W   W   W   W
+pass: W    (ends)
+
+White's replies:
+
+white to move after B 0,0   white to move after B 0,1   white to move after B 0,2   white to move after B 0,3   white to move after B 0,4
+  X  B   B   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   B   B    X
+ B   W   W   W   B           B   B   D   B   B           B   B   B   B   B           B   B   D   B   B           B   W   W   W   B
+ B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B           B   W   W   W   B
+ B   W   W   W   B           B   B   W   D   B           B   W   W   W   B           B   D   W   B   B           B   W   W   W   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 1,0   white to move after B 1,1   white to move after B 1,2   white to move after B 1,3   white to move after B 1,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   D   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   D   B
+ B   B   W   D   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   D   W   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 2,0   white to move after B 2,1   white to move after B 2,2   white to move after B 2,3   white to move after B 2,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   W   W   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   W   W   B   B
+  X  B   W   W   B           B    X  W   B   B           B   B    X  B   B           B   B   W    X  B           B   W   W   B    X
+ B   B   W   W   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   W   W   B   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 3,0   white to move after B 3,1   white to move after B 3,2   white to move after B 3,3   white to move after B 3,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   B   W   D   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   D   W   B   B
+ B   D   W   W   B           B   B   W   B   B           B   B   W   B   B           B   B   W   B   B           B   W   W   D   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B 

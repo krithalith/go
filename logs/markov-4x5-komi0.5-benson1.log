@@ -1,0 +1,80 @@
+DenseRetro 4x5 komi 0.5 (Benson 1)
+  threads: 32
+  Benson table [0.0s]
+  index: 460114319 boards, 44837382 ko states, 965066020 states, 5 ko tiers | 217.5 MB index, 643.4 MB values (5 bits/state) [1.2s]
+    init:  10% [1s]
+    init:  20% [2s]
+    init:  30% [3s]
+    init:  40% [4s]
+    init:  50% [5s]
+    init:  60% [6s]
+    init:  70% [7s]
+    init:  80% [8s]
+    init:  90% [9s]
+    init: 100% [10s]
+  init: 110745291 resolved [11.2s]
+  level 0: 110745291 processed, 39761812 resolved [12.9s]
+  level 1: 39761812 processed, 119776404 resolved [15.1s]
+  level 2: 119776404 processed, 61692101 resolved [17.3s]
+  level 3: 61692101 processed, 115518786 resolved [19.5s]
+  level 4: 115518786 processed, 66404958 resolved [21.9s]
+  level 10: 43947526 processed, 31557780 resolved [31.5s]
+  level 20: 1985223 processed, 1197118 resolved [36.8s]
+  level 30: 10415 processed, 5978 resolved [38.9s]
+  level 40: 446 processed, 734 resolved [40.9s]
+  level 50: 294 processed, 204 resolved [43.0s]
+  level 60: 585 processed, 190 resolved [45.0s]
+  level 64: 24 processed, 0 resolved [45.8s]
+  solve done: 64 levels | mover-WIN 606324103  DRAW 10577724  mover-LOSS 348164193 | root WIN (dist 21) [46.1s]
+  by colour:  black wins 472444102  draw 10577724  white wins 482044194
+root: WIN, distance to end 21
+
+dumped 965066020 values to /media/kiefer/win1tb/go/markov-4x5-komi0.5-benson1-densesym1-wdl2.bin (0.2 GB) [0.2s]
+
+Results after each first move (B = black wins, W = white wins, D = draw):
+
+black to move, empty board
+ W   W   B   W   W
+ W   B   B   B   W
+ W   B   B   B   W
+ W   W   B   W   W
+pass: W    (ends)
+
+White's replies:
+
+white to move after B 0,0   white to move after B 0,1   white to move after B 0,2   white to move after B 0,3   white to move after B 0,4
+  X  B   D   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   D   B    X
+ B   W   W   W   B           B   B   W   B   B           B   B   B   B   B           B   B   W   B   B           B   W   W   W   B
+ B   W   W   W   B           B   D   D   D   B           B   B   B   B   B           B   D   D   D   B           B   W   W   W   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 1,0   white to move after B 1,1   white to move after B 1,2   white to move after B 1,3   white to move after B 1,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   W   W   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   W   W   B
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 2,0   white to move after B 2,1   white to move after B 2,2   white to move after B 2,3   white to move after B 2,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   W   W   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   W   W   B
+  X  B   W   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   W   B    X
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+white to move after B 3,0   white to move after B 3,1   white to move after B 3,2   white to move after B 3,3   white to move after B 3,4
+ B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B           B   B   B   B   B
+ B   W   W   W   B           B   D   D   D   B           B   B   B   B   B           B   D   D   D   B           B   W   W   W   B
+ B   W   W   W   B           B   B   W   B   B           B   B   B   B   B           B   B   W   B   B           B   W   W   W   B
+  X  B   D   B   B           B    X  B   B   B           B   B    X  B   B           B   B   B    X  B           B   B   D   B    X
+pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)           pass: B    (ends)
+
+  certificate (black, forced win, random moves seed 1, not checked for cycles): 187176125 states (19.3952% of 965066020) = 129888440 B-to-move + 57287685 W-to-move, 513032421 edges (77581273 ending the game), violations 0 [25 walks, 15.8s]
+    (seed 1, 15.8s)
+  certificate (black, forced win, random moves seed 2, not checked for cycles): 196411487 states (20.3521% of 965066020) = 136074326 B-to-move + 60337161 W-to-move, 543192360 edges (79770938 ending the game), violations 0 [27 walks, 16.7s]
+    (seed 2, 16.7s)
+  certificate (black, forced win, random moves seed 3, not checked for cycles): 195977766 states (20.3072% of 965066020) = 135831823 B-to-move + 60145943 W-to-move, 541319827 edges (79751513 ending the game), violations 0 [23 walks, 16.1s]
+    (seed 3, 16.1s)
+random certificates for black (3 seeds): min 187176125  mean 193188459  max 196411487 states (20.0182% of 965066020)
+
