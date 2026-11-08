@@ -5,8 +5,8 @@
 //   ./board_verify board-4x4.bin
 //
 // What is used from the production code: wall_table.hpp's state INDEX (which slot a state is in)
-// and the dump reader, nothing else. The game is played with FastMarkov's moves (checked against
-// RefGameMarkov by test_fast_markov), and the area score and the pass rules are this file's own.
+// and the dump reader, nothing else. The game is played with FastMarkov's moves and area score
+// (checked against RefGameMarkov by test_fast_markov); the pass rules are this file's own.
 // No un-moves, no dirty bits.
 //
 // The values. A white-to-move state s holds a level: black's guaranteed margin + C (0 .. 2C; level
@@ -61,11 +61,8 @@ static u64 slot(u64 b, u64 w, int ko) {
     if (i >= table.nStates) { fprintf(stderr, "*** index out of range: b %llx w %llx ko %d\n", b, w, ko); exit(1); }
     return i;
 }
-// Area margin + C (stones, plus empty regions that touch one colour only).
-static int levelOfBoard(u64 b, u64 w) {
-    const u64 e = G::FULL & ~(b | w);
-    return std::popcount(b) - std::popcount(w) + std::popcount(G::fill(e, G::nbr(b))) - std::popcount(G::fill(e, G::nbr(w))) + C;
-}
+// Area margin + C.
+static int levelOfBoard(u64 b, u64 w) { return G::score(b, w) + C; }
 
 // Black to move on (b, w), ko ban ko, with values val(slot): B as above; stops once it reaches cut.
 template <class V>
@@ -110,7 +107,6 @@ int main(int argc, char **argv) {
     secs0 = secs();
     table.verbose = false;
     if (!table.loadDense(argv[1])) return 1;
-    if (table.top != TOP) { fprintf(stderr, "%s: not an exact table (%d levels, want %d)\n", argv[1], table.top, TOP); return 1; }
     printf("%dx%d: %s, %llu white-to-move states [%.0fs]\n", RM, RN, argv[1], (u64)table.nStates, secs());
     auto claim = [](u64 i) { return table.get(i); };
 

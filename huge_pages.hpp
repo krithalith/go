@@ -2,7 +2,7 @@
 // Big arrays for random access: ask the kernel for transparent huge pages (2 MB), which saves most
 // TLB misses on tables of many GB. Only a hint: without THP (or with it off) nothing changes. With
 // THP set to "madvise" this is what turns it on; with "always" it is on anyway.
-//   bigAlloc: 64-byte aligned (2 MB aligned when big), zeroed, huge pages asked for; free with std::free.
+//   bigAlloc: 64-byte aligned (2 MB aligned when big), huge pages asked for; free with std::free.
 //   The advice is given before the memory is first touched, so the kernel can back it with huge
 //   pages from the start.
 #include <sys/mman.h>
@@ -20,38 +20,18 @@ inline void adviseHuge(const void *p, size_t bytes) {
 #endif
 }
 
-inline void *bigAlloc(size_t bytes, bool zero = true) {
+inline void *bigAlloc(size_t bytes) {
     const size_t align = bytes >= ((size_t)1 << 21) ? ((size_t)1 << 21) : 64;
     bytes = (bytes + align - 1) / align * align;
     if (!bytes) bytes = align;
     void *p = std::aligned_alloc(align, bytes);
     if (!p) { perror("bigAlloc"); std::abort(); }
     adviseHuge(p, bytes);
-    if (zero) std::memset(p, 0, bytes);
     return p;
 }
 
-// A fixed-size array of 64-bit words from bigAlloc (64-byte aligned: entries 8 q .. 8 q + 7 share a
-// cache line).
-struct BigArr {
-    unsigned long long *p = nullptr;
-    unsigned long long n = 0;
-    BigArr() = default;
-    BigArr(const BigArr &) = delete;
-    BigArr &operator=(const BigArr &) = delete;
-    ~BigArr() { std::free(p); }
-    void assign(unsigned long long count) { // zeroed
-        std::free(p);
-        n = count;
-        p = (unsigned long long *)bigAlloc(count * 8);
-    }
-    void clear() { std::free(p), p = nullptr, n = 0; }
-    unsigned long long &operator[](unsigned long long i) { return p[i]; }
-    const unsigned long long &operator[](unsigned long long i) const { return p[i]; }
-    unsigned long long size() const { return n; }
-};
-
-// A fixed-size array of T from bigAlloc, every element set to one value (T trivially copyable).
+// A fixed-size array of T from bigAlloc (64-byte aligned), every element set to one value (T
+// trivially copyable).
 template <class T>
 struct BigVec {
     T *p = nullptr;
@@ -63,7 +43,7 @@ struct BigVec {
     void assign(size_t count, const T &x) {
         std::free(p);
         n = count;
-        p = (T *)bigAlloc(count * sizeof(T), false);
+        p = (T *)bigAlloc(count * sizeof(T));
         for (size_t i = 0; i < n; i++) p[i] = x;
     }
     void fill(const T &x) { for (size_t i = 0; i < n; i++) p[i] = x; }

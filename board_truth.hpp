@@ -19,13 +19,11 @@ struct BoardTruth {
 
     bool load(const char *path) { // a board_values -d dump
         t->verbose = false;
-        if (!t->loadDense(path)) return false;
-        if (t->top != 2 * C) { fprintf(stderr, "%s: not an exact table\n", path); return false; }
-        return true;
+        return t->loadDense(path);
     }
     void solve() {
         t->verbose = false;
-        t->solve(true, true);
+        t->solve();
     }
     // Black's guaranteed margin, black to move / white to move on (b, w), ko ban ko.
     int marginB(u64 b, u64 w, int ko) const { return t->blackToMove(b, w, ko) - C; }

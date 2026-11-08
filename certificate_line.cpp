@@ -4,11 +4,10 @@
 // at KOMIB and by white at KOMIW, so neither side ever lets the value leave the bracket between
 // the two: optimal play as far as the two komis can tell.
 //   g++ -std=c++20 -O3 -march=native -fopenmp -DRM=6 -DRN=6 -DKOMIB=3.5f -DKOMIW=4.5f certificate_line.cpp -o cline
-//   ./cline BLACK.cert WHITE.cert [-S MOVES] [-long] [-boards] [-T PATH]... [-maxply N]
+//   ./cline BLACK.cert WHITE.cert [-S MOVES] [-boards] [-T PATH]... [-maxply N]
 // -S       the start the certificates were made from (as forward_solve -S)
-// -long    at each move take the proof's child with the HIGHEST rank below the position's (the line
-//          stays in the proofs as long as it can); default: the lowest (the fastest way to a
-//          decided position). Ties: the first in move-generator order.
+// In a proof, each move is the proof's child with the lowest rank (the fastest way to a decided
+// position); ties: the first in move-generator order.
 // -boards  print the board after every move
 // -T PATH  the wall tables (as forward_solve -T; loaded once, asked at both komis). Without them the line
 //          ends where a proof ends: at a position an adjudicator decided. With them it goes on to
@@ -44,34 +43,26 @@ constexpr int C = RM * RN;
 static CW::St toW(const St &s) { return CW::St{s.b, s.w, s.ko, s.player}; }
 static St fromW(const CW::St &s) { return St{s.b, s.w, s.ko, s.player}; }
 static std::string moveName(int mv) { return mv < 0 ? "pass" : std::to_string(mv / RN) + "," + std::to_string(mv % RN); }
-static void board(const St &s) {
-    for (int c = 0; c < C; c++)
-        printf("%s%c%s", c % RN ? " " : "      ", (s.b >> c & 1) ? 'X' : (s.w >> c & 1) ? 'O' : c == s.ko ? '*' : '.', c % RN == RN - 1 ? "\n" : "");
-}
-// Area margin (black minus white): stones, plus empty regions that touch one colour only.
-static int margin(const St &s) {
-    const auto e = FB::FULL & ~(s.b | s.w);
-    return std::popcount(s.b) - std::popcount(s.w) + std::popcount(FB::fill(e, FB::nbr(s.b))) - std::popcount(FB::fill(e, FB::nbr(s.w)));
-}
+static void board(const St &s) { printf("%s", FB::text(s).c_str()); }
+static int margin(const St &s) { return FB::score(s.b, s.w); }
 static std::string firstLine(const std::string &s) { return s.substr(0, s.find('\n')); }
 
 int main(int argc, char **argv) {
     setvbuf(stdout, nullptr, _IOLBF, 0);
     if (argc < 3) {
-        fprintf(stderr, "usage: %s BLACK.cert WHITE.cert [-S MOVES] [-long] [-boards] [-T PATH]... [-maxply N]\n", argv[0]);
+        fprintf(stderr, "usage: %s BLACK.cert WHITE.cert [-S MOVES] [-boards] [-T PATH]... [-maxply N]\n", argv[0]);
         return 2;
     }
     CB black;
     CW white;
     if (!black.read(argv[1]) || !white.read(argv[2])) return 1;
     if (black.prover != 1 || white.prover != 2) { fprintf(stderr, "the first certificate must be black's, the second white's\n"); return 2; }
-    bool longest = false, boards = false;
+    bool boards = false;
     int maxPly = 1000;
     std::vector<int> startMoves;
     std::vector<std::string> tablePaths;
     for (int i = 3; i < argc; i++) {
-        if (!strcmp(argv[i], "-long")) longest = true;
-        else if (!strcmp(argv[i], "-boards")) boards = true;
+        if (!strcmp(argv[i], "-boards")) boards = true;
         else if (!strcmp(argv[i], "-T") && i + 1 < argc) tablePaths.push_back(argv[++i]);
         else if (!strcmp(argv[i], "-maxply") && i + 1 < argc) maxPly = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-S") && i + 1 < argc) {
@@ -134,7 +125,7 @@ int main(int argc, char **argv) {
             for (size_t i = 0; i < kids.size(); i++) {
                 const long v = childRank(kids[i]);
                 if (v < 0 || v >= rk) continue;
-                if (best < 0 || (longest ? v > best : v < best)) best = v, pick = (int)i;
+                if (best < 0 || v < best) best = v, pick = (int)i;
             }
             if (pick < 0) { how = "*** no move of the proof here: the certificate is not valid"; break; }
             note = "rank " + std::to_string(rk) + " -> " + std::to_string(best);

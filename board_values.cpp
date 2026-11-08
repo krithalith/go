@@ -40,7 +40,7 @@ static void solveBoard() {
     typename T::SolveStats st;
     if (readDir) {
         if (!t.loadDense(file.c_str())) return;
-    } else st = t.solve(true, true);
+    } else st = t.solve();
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     // Values as margins: level v = black wins at every threshold below v, i.e. margin >= v - C.
     auto lowerW = [&](unsigned long long b, unsigned long long w, int ko) { return T::regionMargin(t.W(b, w, ko)); };

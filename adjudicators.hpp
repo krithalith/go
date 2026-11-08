@@ -47,10 +47,12 @@ struct TableAdjudicators {
     std::deque<Adjudicator> adj;
     bool verbose = true; // the notes on what is loaded and skipped
 
-    // The first adjudication that decides s (+1 / -1), or 0; *who gets its name (and placement).
+    // The first adjudication that decides s (+1 / -1), or 0 (counted in its `decided`); *who gets
+    // its name (and placement).
     int decide(const St &s, std::string *who = nullptr) {
         for (Adjudicator &a : adj)
             if (int r = a.decide(s)) {
+                a.decided.fetch_add(1, std::memory_order_relaxed);
                 if (who) *who = a.name + (a.explain ? "\n" + a.explain(s) : "");
                 return r;
             }
@@ -108,7 +110,7 @@ struct TableAdjudicators {
                 continue;
             }
             const int km    = (int)(h.tag >> 17 & 1);
-            const bool fits = tm >= 3 && (tm - 2) * tn <= 30 && ((tn == BN && tm <= BM + 1) || (tn == BM && tm <= BN + 1));
+            const bool fits = tm >= 3 && (tm - 2) * tn <= MAX_REGION && ((tn == BN && tm <= BM + 1) || (tn == BM && tm <= BN + 1));
             if (!fits) { note("  (%s: a %dx%d table fits no side of a %dx%d board, skipped)\n", file.c_str(), tm, tn, BM, BN); continue; }
             for (const PlainFile &q : plainFiles)
                 if (q.tm == tm && q.tn == tn && q.km == km) { fprintf(stderr, "%s: the same table as %s\n", file.c_str(), q.file.c_str()); return false; }
@@ -155,7 +157,7 @@ private:
         constexpr int D = COLS ? BN : BM, W = COLS ? BM : BN;
         bool ok  = true;
         auto one = [&]<int RA>() {
-            if constexpr (RA * W <= 30 && (D - RA) * W <= 30 && W >= 3) {
+            if constexpr (RA * W <= MAX_REGION && (D - RA) * W <= MAX_REGION && W >= 3) {
                 using CB  = ContractBound<BM, BN, RA, BKOMI, COLS>;
                 auto need = CB::needed();
                 std::vector<std::tuple<int, int, int, int>> missing;
@@ -190,14 +192,14 @@ private:
 
     // Plain tables (wall_bound.hpp) of every size that fits a side of the board: a TM x TN table
     // with TN the side's length and 3 <= TM <= depth + 1 (rows beyond the wall, the wall exactly,
-    // or an overhanging wall). Every size that could fit is compiled (region at most 30 points); a
+    // or an overhanging wall). Every size that could fit is compiled (region at most MAX_REGION points); a
     // file picks its own at run time. Ko-master plain tables are for the two-strip cuts only: on
     // its own a table is at its best without ko master.
     std::map<std::tuple<int, int, int>, const void *> plainTables; // (rows, cols, ko master) -> WallTable
 
     template <int TM, int TN, int KM>
     bool addPlainSized(const std::string &file) {
-        if constexpr (TM >= 3 && (TM - 2) * TN <= 30) {
+        if constexpr (TM >= 3 && (TM - 2) * TN <= MAX_REGION) {
             using WB = WallBound<TM, TN, BM, BN, BKOMI, KM>;
             auto *wb = new WB; // lives as long as the program
             if (!wb->init(file.c_str(), verbose)) return false;
@@ -219,7 +221,7 @@ private:
     template <int TN, int KM, int... i>
     bool plainOfSize(int tm, const std::string &file, bool &ok, std::integer_sequence<int, i...>) {
         bool found = false;
-        ((!found && tm == i + 3 && (i + 1) * TN <= 30 ? (found = true, ok = addPlainSized<i + 3, TN, KM>(file)) : false), ...);
+        ((!found && tm == i + 3 && (i + 1) * TN <= MAX_REGION ? (found = true, ok = addPlainSized<i + 3, TN, KM>(file)) : false), ...);
         return found;
     }
 
@@ -229,7 +231,7 @@ private:
         constexpr int D = COLS ? BN : BM, W = COLS ? BM : BN;
         auto one = [&]<int RA>() {
             constexpr int RB = D - RA;
-            if constexpr (RA >= 1 && RB >= RA && RA * W <= 30 && RB * W <= 30 && W >= 3) {
+            if constexpr (RA >= 1 && RB >= RA && RA * W <= MAX_REGION && RB * W <= MAX_REGION && W >= 3) {
                 auto ia = plainTables.find({RA + 2, W, 1}), ib = plainTables.find({RB + 2, W, 1});
                 if (ia == plainTables.end() || ib == plainTables.end()) return;
                 using SB = SplitBound<BM, BN, RA, BKOMI, COLS>;

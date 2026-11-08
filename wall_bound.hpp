@@ -5,7 +5,7 @@
 //
 // For a side of the board and a colour ("the region player"): keep the stones
 // in the region, put the OPPONENT's immortal wall next to it (the rest of the
-// board is "outside"), drop the region player's chains that are left without a
+// board is "outside"), paint the region player's chains that are left without a
 // liberty, keep the ko point only if it is still a ko there, and look the
 // result up. The table's (region) margin, with every point outside the region
 // counted for the opponent, is then a lower bound on what the region player
@@ -14,9 +14,8 @@
 //     real margin (region player's area - opponent's area)
 //         >=  region margin in the table  -  (points outside the region)
 //
-// (checked exhaustively against full solutions on small boards with
-// wall_bound_check). The tables are PAINTED (wall_table.hpp): the cut-off chains
-// are painted white instead of dropped, and the bound is proven, see PROOF below. The table stores the
+// The overlay is WallTable::view (the painted game's pi_S), and the bound is
+// proven, see PROOF below. The table stores the
 // wall-owner-to-move states; when the region player is to move the value is one
 // ply of maximum over it.
 //
@@ -78,7 +77,7 @@
 
 template <int TM, int TN, int M, int N, float Komi, int KM = 0>
 struct WallBound {
-    using Tbl  = WallTable<TM, TN, 6, -1, 0, KM>;
+    using Tbl  = WallTable<TM, TN, -1, 0, KM>;
     using Fast = FastMarkov<M, N, Komi>;
     using St   = typename Fast::St;
     using Mask = typename Fast::Mask;
@@ -105,14 +104,10 @@ struct WallBound {
             if (!tbl.load(file)) return false;
         } else {
             if (verbose) printf("  wall table %dx%d: solving ...\n", TM, TN);
-            tbl.solve(true, true);
+            tbl.solve();
             tbl.usePacked();
         }
         if (verbose) printf("  wall table %dx%d: ready, %.1f MB [%.1fs]\n", TM, TN, tbl.packedBytes() / 1e6, secs());
-        if (tbl.thresholds.size() != (size_t)(Tbl::MAXMARGIN - Tbl::MINMARGIN)) {
-            fprintf(stderr, "WallBound: the table must hold exact margins\n");
-            return false;
-        }
         auto add = [&](const char *name, int over, auto &&map) {
             Placement p;
             p.name  = name;
@@ -164,20 +159,9 @@ struct WallBound {
                     if (mine >> cell & 1) tb |= 1ULL << t;
                     else if (theirs >> cell & 1) tw |= 1ULL << t;
                 }
-            unsigned long long twf = tw | Tbl::WALL, e = Tbl::FULL & ~(tb | twf);
-            const unsigned long long cut = tb & ~Tbl::withLiberty(tb, e); // chains that lived off the outside
-            tb &= ~cut;
-            if (Tbl::PAINT) twf |= cut; // painted tables: they become part of the wall (provable)
-            e = Tbl::FULL & ~(tb | twf);
-            int ko = -1;
-            if (s.ko >= 0 && p.regionOf[s.ko] >= 0) {
-                int t = p.regionOf[s.ko];
-                // Still a ko for the side to move? (Its capturer's stones are the other side's.)
-                unsigned long long km = s.player == colour ? Tbl::koMask(twf, e) : Tbl::koMask(tb, e);
-                if (km >> t & 1) ko = t;
-            }
-            int lvl = s.player == colour ? tbl.blackToMove(tb, twf, ko) : tbl.W(tb, twf, ko);
-            int m   = Tbl::regionMargin(lvl) - (C - Tbl::RC); // every point outside the region counted white
+            const auto t  = Tbl::view(tb, tw, s.ko >= 0 ? p.regionOf[s.ko] : -1, s.player == colour);
+            const int lvl = s.player == colour ? tbl.blackToMove(t.b, t.w, t.ko) : tbl.W(t.b, t.w, t.ko);
+            const int m   = Tbl::regionMargin(lvl) - (C - Tbl::RC); // every point outside the region counted white
             best = std::max(best, m);
         }
         return best;

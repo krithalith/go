@@ -83,6 +83,7 @@
 #endif
 #include <functional>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <algorithm>
 #include <array>
@@ -378,7 +379,7 @@ struct ForwardSolve {
     } stats;
 
     int prover        = 1;
-    double eps        = 0.25;
+    static constexpr double eps = 0.25; // threshold growth
     u64 nodeLimit     = ~0ULL;
     bool aborted      = false;
     const std::atomic<bool> *stop = nullptr; // set by another thread: stop as soon as possible
@@ -398,9 +399,7 @@ struct ForwardSolve {
             if (stats.violations++ < 5) {
                 printf("  *** %s says %s, the solution says %s:\n", what, proven ? "prover wins" : "prover does not win",
                        truth > 0 ? "black wins" : truth < 0 ? "white wins" : "draw");
-                for (int i = 0; i < C; i++)
-                    printf("%s%c%s", i % N ? " " : "      ", (s.b >> i & 1) ? 'X' : (s.w >> i & 1) ? 'O' : i == s.ko ? '*' : '.',
-                           i % N == N - 1 ? "\n" : "");
+                printf("%s", Fast::text(s).c_str());
                 printf("      %s to move\n", s.player == 1 ? "black" : "white");
             }
         }
@@ -443,6 +442,47 @@ struct ForwardSolve {
     };
     // Sums stop at INF - 1: INF itself must only come from a real proof or disproof.
     static u32 sat(u64 x) { return x >= INF ? INF - 1 : (u32)x; }
+
+    // A node's numbers from its children's (the rules at the top of the file; also the job tree's,
+    // job_solve.hpp), kid(i) = (pn, dn, lean) of child i: pn, dn, the line depth a disproof leans
+    // on, the child to descend into (the least minimised number, the first of equals) and the
+    // runner-up's number.
+    struct Numbers {
+        u32 pn, dn;
+        int lean, best;
+        u32 second;
+    };
+    template <class K>
+    static Numbers numbers(bool orNode, int n, K kid) {
+        u64 sum = 0;
+        u32 mn = INF, second = INF, mx = 0;
+        int best = -1, lean = CLEAN, leanBest = -1, open = 0;
+        bool settledKid = false; // a summed number at INF: this node is settled anyway
+        for (int i = 0; i < n; i++) {
+            const auto [kp, kd, kl] = kid(i);
+            const u32 a = orNode ? kp : kd; // minimised
+            const u32 b = orNode ? kd : kp; // summed
+            sum += b;
+            if (b >= INF) settledKid = true;
+            else if (b > 0) mx = std::max(mx, b), open++;
+            if (a < mn) second = mn, mn = a, best = i;
+            else if (a < second) second = a;
+            if (orNode) { // disproven only if every move is: leans on the shallowest
+                if (kd == 0) lean = std::min(lean, kl);
+            } else if (kd == 0 && kl > leanBest) leanBest = kl; // one suffices: the cleanest
+        }
+        if (sum > BIG && !settledKid) sum = (u64)mx + open - 1; // explosion: the weak sum
+        if (!orNode) lean = leanBest < 0 ? CLEAN : leanBest;
+        return {orNode ? mn : sat(sum), orNode ? sat(sum) : mn, lean, best, second};
+    }
+    // The thresholds of the child descended into, (kPn, kDn), under a node with numbers (pn, dn) and
+    // thresholds (thPn, thDn), in place: the minimised number up to the runner-up's `second` times
+    // 1 + eps (INF: none), the summed one by as much as the node may still grow.
+    static void childThresholds(bool orNode, u32 pn, u32 dn, u32 &thPn, u32 &thDn, u32 kPn, u32 kDn, u32 second) {
+        const u32 lim = second >= INF ? INF : sat(std::max<u64>((u64)second + 1, (u64)(second * (1.0 + eps)) + 1));
+        if (orNode) thPn = std::min(thPn, lim), thDn = thDn >= INF ? INF : sat((u64)thDn - dn + kDn);
+        else thDn = std::min(thDn, lim), thPn = thPn >= INF ? INF : sat((u64)thPn - pn + kPn);
+    }
 
     // Ask the hook about a position that is not in the table. Returns true if it is decided. The
     // result is not stored: asking again is cheaper than the table space it would take.
@@ -528,25 +568,9 @@ struct ForwardSolve {
         Res res;
         while (true) {
             // This node's numbers, the best child and the runner-up.
-            u64 sum = 0;
-            u32 mn = INF, second = INF, mx = 0;
-            int best = -1, lean = CLEAN, leanBest = -1, open = 0;
-            bool settledKid = false; // a summed number at INF: this node is settled anyway
-            for (int i = 0; i < n; i++) {
-                u32 a = orNode ? kids[i].pn : kids[i].dn; // minimised
-                u32 b = orNode ? kids[i].dn : kids[i].pn; // summed
-                sum += b;
-                if (b >= INF) settledKid = true;
-                else if (b > 0) mx = std::max(mx, b), open++;
-                if (a < mn) second = mn, mn = a, best = i;
-                else if (a < second) second = a;
-                if (orNode) { // disproven only if every move is: leans on the shallowest
-                    if (kids[i].dn == 0) lean = std::min(lean, kids[i].lean);
-                } else if (kids[i].dn == 0 && kids[i].lean > leanBest) leanBest = kids[i].lean; // one suffices: the cleanest
-            }
-            if (sum > BIG && !settledKid) sum = (u64)mx + open - 1; // explosion: the weak sum
-            u32 pn = orNode ? mn : sat(sum), dn = orNode ? sat(sum) : mn;
-            if (!orNode) lean = leanBest < 0 ? CLEAN : leanBest;
+            const Numbers nu = numbers(orNode, n, [&](int i) { return std::tuple<u32, u32, int>{kids[i].pn, kids[i].dn, kids[i].lean}; });
+            const u32 pn = nu.pn, dn = nu.dn;
+            const int lean = nu.lean;
             if (pn == 0) { // proven
                 const u32 pr = rankOfProof(orNode, n, [&](int i) { return std::pair<u32, u32>{kids[i].pn, kids[i].proofRank}; });
                 if (pr >= NORANK) stats.unranked++;
@@ -575,16 +599,9 @@ struct ForwardSolve {
                 break;
             }
             // Thresholds for the best child.
-            Kid &k   = kids[best];
-            u32 lim  = second >= INF ? INF : sat(std::max<u64>((u64)second + 1, (u64)(second * (1.0 + eps)) + 1));
-            u32 cPn, cDn;
-            if (orNode) {
-                cPn = std::min(thPn, lim);
-                cDn = thDn >= INF ? INF : sat((u64)thDn - dn + k.dn);
-            } else {
-                cDn = std::min(thDn, lim);
-                cPn = thPn >= INF ? INF : sat((u64)thPn - pn + k.pn);
-            }
+            Kid &k  = kids[nu.best];
+            u32 cPn = thPn, cDn = thDn;
+            childThresholds(orNode, pn, dn, cPn, cDn, k.pn, k.dn, nu.second);
             if (depth < VIEWS) pathMv[depth] = k.mv;
             Res r  = mid(k.s, codesFrom(codes, s, k.s), k.key, cPn, cDn, depth + 1);
             k.pn = r.pn, k.dn = r.dn, k.lean = r.lean, k.proofRank = r.proofRank;
@@ -639,7 +656,7 @@ struct ForwardSolve {
 
     // Settings and the table from another searcher (for the threads of job_solve.hpp).
     void configureFrom(const ForwardSolve &o) {
-        prover = o.prover, eps = o.eps;
+        prover = o.prover;
         adjudicate = o.adjudicate, verify = o.verify, tt = o.tt, proofs = o.proofs;
     }
     // One job: search s, the position at depth path.size() of a line through the positions with

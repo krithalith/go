@@ -36,8 +36,8 @@ struct SplitBound {
     using St   = typename Fast::St;
     using Mask = typename Fast::Mask;
     using u64  = unsigned long long;
-    using TA   = WallTable<RA + 2, W, 6, -1, 0, 1>;
-    using TB   = WallTable<RB + 2, W, 6, -1, 0, 1>;
+    using TA   = WallTable<RA + 2, W, -1, 0, 1>;
+    using TB   = WallTable<RB + 2, W, -1, 0, 1>;
     const TA *ta = nullptr; // the tables (owned by the plain-table adjudicators)
     const TB *tb = nullptr;
 
@@ -86,30 +86,13 @@ struct SplitBound {
     }
 
 private:
-    // One table's view of a strip (as in contract_bound.hpp): the region player's stones as black,
-    // the chains left without a liberty painted white, the opponent's stones plus the wall as
-    // white, the ko only if it is still one there.
-    template <class T>
-    static void view(u64 mine, u64 theirs, const int *in, const St &s, int colour, u64 &bl, u64 &wh, int &ko) {
-        bl = mine, wh = theirs | T::WALL;
-        u64 e = T::FULL & ~(bl | wh);
-        const u64 keep = T::withLiberty(bl, e);
-        wh |= bl & ~keep;
-        bl = keep;
-        e  = T::FULL & ~(bl | wh);
-        ko = -1;
-        if (s.ko >= 0 && in[s.ko] >= 0) {
-            const int t  = in[s.ko];
-            const u64 km = s.player == colour ? T::koMask(wh, e) : T::koMask(bl, e);
-            if (km >> t & 1) ko = t;
-        }
-    }
     bool exceeds(const Frame &f, const u64 *a, const u64 *b, const St &s, int colour, float target, std::string *why) const {
         const int me = colour - 1;
-        u64 ab, aw, bb, bw;
-        int koA, koB;
-        view<TA>(a[me], a[1 - me], f.inA, s, colour, ab, aw, koA);
-        view<TB>(b[me], b[1 - me], f.inB, s, colour, bb, bw, koB);
+        // Each strip as its table sees it (WallTable::view).
+        const auto va = TA::view(a[me], a[1 - me], s.ko >= 0 ? f.inA[s.ko] : -1, s.player == colour);
+        const auto vb = TB::view(b[me], b[1 - me], s.ko >= 0 ? f.inB[s.ko] : -1, s.player == colour);
+        const u64 ab = va.b, aw = va.w, bb = vb.b, bw = vb.w;
+        const int koA = va.ko, koB = vb.ko;
         auto note = [&](const char *what, int ma, int mb) {
             if (!why) return;
             char h[200];

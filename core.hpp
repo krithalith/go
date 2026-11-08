@@ -4,7 +4,6 @@
 #include <cstdint>
 
 using u8  = unsigned char;
-using u16 = uint16_t;
 using u32 = uint32_t;
 using u64 = unsigned long long int;
 struct int2 {
@@ -63,7 +62,6 @@ struct RawKey {
         s.koP    = ko == 0 ? NO_KO : int2{(ko - 1) / N, (ko - 1) % N};
         return s;
     }
-    static int player(u64 k) { return 1 + (int)((k >> P_SHIFT) & 1); }
 };
 
 inline u64 mix64(u64 x) { // splitmix64 finalizer

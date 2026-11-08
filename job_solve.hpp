@@ -50,6 +50,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 template <int M, int N, float Komi>
@@ -161,27 +162,15 @@ private:
             Node &v = nodes[j];
             if (v.nkids) {
                 const bool orNode = proverToMove(j);
-                u64 sum = 0;
-                u32 mn = INF, mx = 0;
-                int lean = CLEAN, leanBest = -1, openKids = 0;
-                bool settledKid = false;
                 v.running = v.busy, v.open = v.free = 0; // (busy: a job started before it was split)
-                for (int k = v.first; k < v.first + v.nkids; k++) {
-                    const Node &c = nodes[k];
-                    v.running += c.running, v.open += c.open, v.free += c.free;
-                    u32 a = orNode ? c.pn : c.dn, b = orNode ? c.dn : c.pn;
-                    sum += b;
-                    if (b >= INF) settledKid = true;
-                    else if (b > 0) mx = std::max(mx, b), openKids++;
-                    mn = std::min(mn, a);
-                    if (orNode) {
-                        if (c.dn == 0) lean = std::min(lean, c.lean);
-                    } else if (c.dn == 0 && c.lean > leanBest) leanBest = c.lean;
-                }
-                if (sum > F::BIG && !settledKid) sum = (u64)mx + openKids - 1;
+                for (int k = v.first; k < v.first + v.nkids; k++)
+                    v.running += nodes[k].running, v.open += nodes[k].open, v.free += nodes[k].free;
                 const bool wasSettled = v.pn == 0 || v.dn == 0;
-                v.pn = orNode ? mn : F::sat(sum), v.dn = orNode ? F::sat(sum) : mn;
-                v.lean = orNode ? lean : leanBest < 0 ? CLEAN : leanBest;
+                const auto nu = F::numbers(orNode, v.nkids, [&](int k) {
+                    const Node &c = nodes[v.first + k];
+                    return std::tuple<u32, u32, int>{c.pn, c.dn, c.lean};
+                });
+                v.pn = nu.pn, v.dn = nu.dn, v.lean = nu.lean;
                 if (v.pn == 0) v.lean = CLEAN;
                 if (v.dn == 0 && v.lean >= v.depth) v.lean = CLEAN; // a final disproof
                 if (!wasSettled && v.pn == 0) {
@@ -278,18 +267,10 @@ private:
                 while (i + 1 < order.size() &&
                        (double)nodes[order[i]].work > effortRatio * (double)nodes[order[i + 1]].work + (double)jobNodes)
                     i++;
+                // df-pn's thresholds; a child taken for the effort rule gets the inherited ones.
                 const int best = order[i];
-                u32 lim = INF;
-                if (i == 0 && order.size() > 1 && num(order[1]) < INF)
-                    lim = F::sat(std::max<u64>((u64)num(order[1]) + 1, (u64)(num(order[1]) * (1.0 + base.eps)) + 1));
-                const Node &k = nodes[best];
-                if (orNode) {
-                    thDn = thDn >= INF ? INF : F::sat((u64)thDn - v.dn + k.dn);
-                    thPn = std::min(thPn, lim);
-                } else {
-                    thPn = thPn >= INF ? INF : F::sat((u64)thPn - v.pn + k.pn);
-                    thDn = std::min(thDn, lim);
-                }
+                F::childThresholds(orNode, v.pn, v.dn, thPn, thDn, nodes[best].pn, nodes[best].dn,
+                                   i == 0 && order.size() > 1 ? num(order[1]) : INF);
                 j = best;
             }
         }

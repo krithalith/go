@@ -246,9 +246,7 @@ struct Certificate {
         bool fail(const St &s, u32 rk) {
             printf("  *** certificate: the proof records do not back this position (rank %u), %s to move:\n", rk,
                    s.player == 1 ? "black" : "white");
-            for (int c = 0; c < C; c++)
-                printf("%s%c%s", c % N ? " " : "      ", (s.b >> c & 1) ? 'X' : (s.w >> c & 1) ? 'O' : c == s.ko ? '*' : '.',
-                       c % N == N - 1 ? "\n" : "");
+            printf("%s", Fast::text(s).c_str());
             return false;
         }
         void progress() {
@@ -316,10 +314,8 @@ struct Certificate {
             if (!ok && bad++ < 10) {
 #pragma omp critical
                 {
-                    printf("  *** entry %lld (rank %ld) fails: %s to move\n", i, rk, s.player == 1 ? "black" : "white");
-                    for (int c = 0; c < C; c++)
-                        printf("%s%c%s", c % N ? " " : "      ", (s.b >> c & 1) ? 'X' : (s.w >> c & 1) ? 'O' : c == s.ko ? '*' : '.',
-                               c % N == N - 1 ? "\n" : "");
+                    printf("  *** entry %lld (rank %ld) fails: %s to move\n%s", i, rk, s.player == 1 ? "black" : "white",
+                           Fast::text(s).c_str());
                 }
             }
             const u64 d = ++done;

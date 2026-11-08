@@ -21,8 +21,8 @@
 // only) the bound is
 //     real margin  >=  A margin + B margin
 // with the opponent to move; with the region player to move, the best of one
-// stone in A or one in B (no pass). Not proven (like wall_bound.hpp); checked
-// against full solutions on small boards (forward_solve -c -r).
+// stone in A or one in B (no pass). Proven in proofs.md (Theorem C and
+// Corollary C); forward_solve -r / -x check it on small boards.
 //
 // Placements: every contract column k (0 .. ceil(W/2) - 1, tables mirrored
 // for the others), A on either side, and on a square board also the
@@ -54,9 +54,9 @@ struct ContractBound {
     using u64  = unsigned long long;
     using u32  = uint32_t;
     template <int k>
-    using TA = WallTable<RA + 2, W, 6, k, 0>;
+    using TA = WallTable<RA + 2, W, k, 0>;
     template <int k>
-    using TB = WallTable<RB + 2, W, 6, k, 2>;
+    using TB = WallTable<RB + 2, W, k, 2>;
 
     template <class Seq>
     struct Tabs;
@@ -119,8 +119,8 @@ struct ContractBound {
     // Solve the tables in memory instead (tests, small boards), then use them packed as if read.
     void solve() {
         [&]<int... k>(std::integer_sequence<int, k...>) {
-            ((std::get<k>(tabs.a).verbose = false, std::get<k>(tabs.a).solve(true, true), std::get<k>(tabs.a).usePacked()), ...);
-            ((std::get<k>(tabs.b).verbose = false, std::get<k>(tabs.b).solve(true, true), std::get<k>(tabs.b).usePacked()), ...);
+            ((std::get<k>(tabs.a).verbose = false, std::get<k>(tabs.a).solve(), std::get<k>(tabs.a).usePacked()), ...);
+            ((std::get<k>(tabs.b).verbose = false, std::get<k>(tabs.b).solve(), std::get<k>(tabs.b).usePacked()), ...);
         }(std::make_integer_sequence<int, K>{});
     }
     size_t bytes() const {
@@ -162,34 +162,7 @@ private:
     }
     // A table board as text: X region player, O opponent and wall, * ko point.
     template <class T>
-    static std::string show(u64 b, u64 w, int ko) {
-        std::string out;
-        for (int i = 0; i < T::C; i++) {
-            out += i % T::N ? " " : "      ";
-            out += (b >> i & 1) ? 'X' : (w >> i & 1) ? 'O' : i == ko ? '*' : '.';
-            if (i % T::N == T::N - 1) out += "\n";
-        }
-        return out;
-    }
-
-    // One table's view of a strip: the region player's stones as black (chains that lived off the
-    // other strip dropped, or painted white with painted tables), the opponent's plus the wall as
-    // white, the ko if it is still one there.
-    template <class T>
-    static void view(u64 mine, u64 theirs, const int *in, const St &s, int colour, u64 &b, u64 &w, int &ko) {
-        b = mine | T::BWALL, w = theirs | T::WALL;
-        u64 e = T::FULL & ~(b | w);
-        const u64 keep = T::withLiberty(b, e) | T::BWALL;
-        if (T::PAINT) w |= b & ~keep; // painted tables: the cut-off chains join the wall (immortal_painting_lemma.md)
-        b = keep;
-        e = T::FULL & ~(b | w);
-        ko = -1;
-        if (s.ko >= 0 && in[s.ko] >= 0) {
-            int t  = in[s.ko];
-            u64 km = s.player == colour ? T::koMask(w, e) : T::koMask(b, e);
-            if (km >> t & 1) ko = t;
-        }
-    }
+    static std::string show(u64 b, u64 w, int ko) { return T::Moves::text({b, w, ko, 1}); }
 
     template <int k>
     bool exceedsK(const Frame &f, const Strips &st, const St &s, int colour, float target, std::string *why) const {
@@ -200,11 +173,12 @@ private:
         if (f.flipped && 2 * k == W - 1) return false; // the same placement as unflipped
         const int me = colour - 1;
         if (!(st.a[me] & A::CFIX)) return false; // no contract stone there
-        u64 ab, aw, bb, bw;
-        int koA, koB;
-        view<A>(st.a[me], st.a[1 - me], f.inA, s, colour, ab, aw, koA);
-        if ((ab & A::CFIX) != A::CFIX) return false; // c's chain had liberties only in B: not a tier-0 state
-        view<Bt>(st.b[me], st.b[1 - me], f.inB, s, colour, bb, bw, koB);
+        // Each strip as its table sees it (WallTable::view).
+        const auto va = A::view(st.a[me], st.a[1 - me], s.ko >= 0 ? f.inA[s.ko] : -1, s.player == colour);
+        if ((va.b & A::CFIX) != A::CFIX) return false; // c's chain had liberties only in B: not a tier-0 state
+        const auto vb = Bt::view(st.b[me], st.b[1 - me], s.ko >= 0 ? f.inB[s.ko] : -1, s.player == colour);
+        const u64 ab = va.b, aw = va.w, bb = vb.b, bw = vb.w;
+        const int koA = va.ko, koB = vb.ko;
         constexpr int maxB = Bt::RC; // B's region margin is at most its size
         if (s.player != colour) { // the opponent to move: both strips as they are
             const int la = ta.W(ab, aw, koA);
@@ -227,7 +201,7 @@ private:
         const int lA  = ta.bestStone(ab, aw, koA);
         bool yes      = lA > 0 && A::regionMargin(lA) + mb0 > target; // 0: c lost
         if (yes && !why) return true;
-        if (yes) A::stoneMoves(ab, aw, koA, [&](u64 b2, u64 w2, int ko2) {
+        if (yes) A::blackMoves(ab, aw, koA, [&](u64 b2, u64 w2, int ko2) {
             const int l = ta.W(b2, w2, ko2);
             yes         = l > 0 && A::regionMargin(l) + mb0 > target; // l = 0: c lost
             if (yes && why) {
@@ -244,7 +218,7 @@ private:
         const int lB = tb.bestStone(bb, bw, koB);
         yes          = lB >= 0 && A::regionMargin(la0) + Bt::regionMargin(lB) > target;
         if (yes && !why) return true;
-        if (yes) Bt::stoneMoves(bb, bw, koB, [&](u64 b2, u64 w2, int ko2) {
+        if (yes) Bt::blackMoves(bb, bw, koB, [&](u64 b2, u64 w2, int ko2) {
             const int lb = tb.W(b2, w2, ko2);
             yes          = A::regionMargin(la0) + Bt::regionMargin(lb) > target;
             if (yes && why) {
