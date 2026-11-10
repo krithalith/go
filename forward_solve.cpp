@@ -34,8 +34,11 @@
 //   -C FILE   after a proof, write it as a certificate (certificate.hpp): the positions of a proof
 //             tree with their ranks. The search writes every proof it finds to FILE.proofs (12
 //             bytes each, 20 with 128-bit keys; forward_solve.hpp); after the search the table is
-//             freed, the records are read back (16 bytes per proof in RAM, 32 with 128-bit keys)
-//             and the certificate is read off them. FILE.proofs is deleted after a certificate.
+//             freed, the records are read back (as on disk, sorted in place: RAM = the file's
+//             size) and the certificate is read off them. FILE.proofs is deleted after a
+//             certificate (and kept if none could be written).
+//   -E FILE   with -C: build the certificate from the proof records FILE of an earlier search
+//             (the same -S, -p, -T) instead of searching; FILE is kept. No search table.
 //   -K FILE   check a certificate instead of searching: every entry and the start (-S), with the
 //             adjudications given (-T, the same as for the search that wrote it)
 //   Lines of play from two certificates: certificate_line.cpp.
@@ -115,7 +118,7 @@ static bool onBigStack(std::function<void()> fn) {
 int main(int argc, char **argv) {
     setvbuf(stdout, nullptr, _IOLBF, 0);
     std::vector<int> startMoves;
-    std::string startText = "the empty board", readPath, certPath, checkPath;
+    std::string startText = "the empty board", readPath, certPath, checkPath, recordsPath;
     int prover = 1, ttBits = 24, threads = 0;
     bool dense = false, cross = false;
     std::vector<std::string> tablePaths;
@@ -140,6 +143,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "-r") && i + 1 < argc) readPath = argv[++i];
         else if (!strcmp(argv[i], "-C") && i + 1 < argc) certPath = argv[++i];
         else if (!strcmp(argv[i], "-K") && i + 1 < argc) checkPath = argv[++i];
+        else if (!strcmp(argv[i], "-E") && i + 1 < argc) recordsPath = argv[++i];
         else { fprintf(stderr, "unknown option %s (see the top of the source)\n", argv[i]); return 2; }
     }
     printf("Forward solve %dx%d komi %.1f, from %s\n", RM, RN, KOMI, startText.c_str());
@@ -168,7 +172,8 @@ int main(int argc, char **argv) {
     std::deque<Adjudicator> &adj = tables.adj;
 
     F f;
-    f.resizeTable(ttBits);
+    const bool search = checkPath.empty() && recordsPath.empty();
+    if (search) f.resizeTable(ttBits);
     F::ProofFile proofFile; // for -C
     const std::string proofPath = certPath + ".proofs";
     if (!certPath.empty()) f.proofs = &proofFile;
@@ -199,8 +204,9 @@ int main(int argc, char **argv) {
         };
     const std::string names = tables.names();
     const int tBits = f.tt->bits + 2; // as resized (wide keys may need more than -t asked for)
-    printf("  adjudication: %s | table 2^%d entries (%.1f GB), eps %.2f\n", names.empty() ? "none" : names.c_str(), tBits,
-           16.0 * ((size_t)1 << tBits) / 1e9, F::eps);
+    printf("  adjudication: %s", names.empty() ? "none" : names.c_str());
+    if (search) printf(" | table 2^%d entries (%.1f GB), eps %.2f", tBits, 16.0 * ((size_t)1 << tBits) / 1e9, F::eps);
+    printf("\n");
     if (haveTruth) {
         int t = f.verify(start);
         printf("  the solution says: %s\n", t > 0 ? "black wins" : t < 0 ? "white wins" : "draw");
@@ -220,6 +226,26 @@ int main(int argc, char **argv) {
         printf("  certificate check: %llu failures %s [%.0fs]\n", bad, bad ? "*** INVALID ***" : "(valid: the prover wins)",
                std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
         return bad ? 1 : 0;
+    }
+    // A certificate (-C) from proof records: read them, walk, write. False if none was written.
+    auto writeCert = [&](const std::string &records) {
+        Cert::Ranks ranks;
+        Cert cert;
+        bool ok = false;
+        auto t0 = std::chrono::steady_clock::now();
+        if (ranks.load(records.c_str())) {
+            printf("  proof records       read: %zu positions [%.0fs]\n", ranks.size(),
+                   std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+            onBigStack([&] { ok = cert.extract(ranks, start, prover, decideOne, names); });
+        }
+        if (!ok) printf("  *** certificate: no certificate (see above)\n");
+        else if (cert.write(certPath.c_str())) printf("  certificate written to %s\n", certPath.c_str());
+        else ok = false, printf("  *** the certificate could not be written to %s\n", certPath.c_str());
+        return ok;
+    };
+    if (!recordsPath.empty()) { // a certificate from an earlier search's records, no search
+        if (certPath.empty()) { fprintf(stderr, "-E needs -C (where to write the certificate)\n"); return 2; }
+        return writeCert(recordsPath) ? 0 : 1;
     }
 
     const int p = prover;
@@ -256,23 +282,12 @@ int main(int argc, char **argv) {
                          proofFile.failed ? " *** WRITE FAILED ***" : "", s.unranked);
     if (haveTruth) printf("  checked             %llu results, %llu violations %s\n", s.verified + s.violations, s.violations, s.violations ? "*** ERROR ***" : "(OK)");
     if (result == 1 && !certPath.empty()) {
-        Cert cert;
-        bool ok = false;
         const bool closed = fclose(proofFile.f) == 0 && !proofFile.failed;
         proofFile.f = nullptr;
         f.tt->b.release(); // the table is not needed any more: room for the records
-        Cert::Ranks ranks;
-        auto t0 = std::chrono::steady_clock::now();
-        if (closed && ranks.load(proofPath.c_str())) {
-            printf("  proof records       read: %zu positions [%.0fs]\n", ranks.size(),
-                   std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
-            onBigStack([&] { ok = cert.extract(ranks, start, p, decideOne, names); });
-        } else printf("  *** the proof records %s could not be written or read\n", proofPath.c_str());
-        if (!ok) printf("  *** certificate: no certificate (see above)\n");
-        else if (cert.write(certPath.c_str())) {
-            printf("  certificate written to %s\n", certPath.c_str());
-            std::remove(proofPath.c_str());
-        } else printf("  *** the certificate could not be written to %s\n", certPath.c_str());
+        if (!closed) printf("  *** the proof records %s could not be written\n", proofPath.c_str());
+        else if (writeCert(proofPath)) std::remove(proofPath.c_str());
+        else printf("  (the proof records are kept: %s, for -E)\n", proofPath.c_str());
     } else if (proofFile.f) { // no proof: no certificate, and the records are of no use
         fclose(proofFile.f), proofFile.f = nullptr;
         std::remove(proofPath.c_str());

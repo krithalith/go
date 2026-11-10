@@ -153,29 +153,35 @@ struct Certificate {
     // settled or recorded children of lower rank, so the walk only goes down in rank: no cycles,
     // no search.
     struct Ranks { // key -> least recorded rank, sorted by key
-        std::vector<std::pair<Key, u32>> v;
+        // The records as they are on disk (12 bytes, 20 with 128-bit keys), sorted in place: the
+        // memory needed is the size of the file.
+        using Rec = typename F::ProofRec;
+        std::vector<Rec> v;
         // Reads a records file; false if it cannot be read.
         bool load(const char *path) {
             FILE *f = fopen(path, "rb");
             if (!f) { perror(path); return false; }
-            v.clear();
             fseek(f, 0, SEEK_END);
-            v.reserve((size_t)ftell(f) / sizeof(typename F::ProofRec));
+            const long bytes = ftell(f);
             fseek(f, 0, SEEK_SET);
-            std::vector<typename F::ProofRec> buf(1u << 20);
-            size_t k;
-            while ((k = fread(buf.data(), sizeof buf[0], buf.size(), f)) > 0)
-                for (size_t i = 0; i < k; i++) { const Key key = buf[i].key; const u32 rk = buf[i].rank; v.push_back({key, rk}); }
-            const bool ok = !ferror(f);
+            if (bytes < 0 || bytes % sizeof(Rec)) { fprintf(stderr, "%s: not a proof records file\n", path); fclose(f); return false; }
+            v.resize(bytes / sizeof(Rec));
+            bool ok = true;
+            for (size_t i = 0; ok && i < v.size(); i += 1 << 20) {
+                const size_t n = std::min<size_t>(1 << 20, v.size() - i);
+                ok = fread(&v[i], sizeof(Rec), n, f) == n;
+            }
             fclose(f);
-            __gnu_parallel::sort(v.begin(), v.end()); // the least rank of a key first
-            v.erase(std::unique(v.begin(), v.end(), [](auto &a, auto &b) { return a.first == b.first; }), v.end());
-            v.shrink_to_fit();
-            return ok;
+            if (!ok) { fprintf(stderr, "%s: could not be read\n", path); return false; }
+            // In place (a quicksort, no second copy): the least rank of a key first, then one per key.
+            __gnu_parallel::sort(v.begin(), v.end(), [](const Rec &a, const Rec &b) { return a.key < b.key || (a.key == b.key && a.rank < b.rank); },
+                                 __gnu_parallel::balanced_quicksort_tag());
+            v.erase(std::unique(v.begin(), v.end(), [](const Rec &a, const Rec &b) { return a.key == b.key; }), v.end());
+            return true;
         }
         u32 get(Key k) const {
-            auto it = std::lower_bound(v.begin(), v.end(), std::make_pair(k, 0u));
-            return it != v.end() && it->first == k ? it->second : F::NORANK;
+            auto it = std::lower_bound(v.begin(), v.end(), k, [](const Rec &r, Key key) { return r.key < key; });
+            return it != v.end() && it->key == k ? it->rank : F::NORANK;
         }
         size_t size() const { return v.size(); }
     };
