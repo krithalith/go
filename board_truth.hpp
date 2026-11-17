@@ -1,6 +1,6 @@
 #pragma once
 // Win / loss / draw at one komi of any state, from a full-board table (BoardTable, wall_table.hpp:
-// every komi at once; a board_values -d dump, checked by board_verify, or solved here). Boards up
+// every komi at once; a board_values -d dump, checked by table_verify, or solved here). Boards up
 // to 25 points.
 //   black wins s at komi K   <=>  black's guaranteed margin in s exceeds K
 //   white wins s at komi K   <=>  black wins the colour-swapped state at -K

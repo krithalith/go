@@ -28,7 +28,7 @@
 //   -j THREADS  search with the job tree (job_solve.hpp) on this many threads (1 = the job tree
 //             on one thread); without -j, one plain df-pn search
 //   -r FILE   check every proof, disproof and adjudication against the full-board table in FILE
-//             (a board_values -d dump; board_verify checks it)
+//             (a board_values -d dump; table_verify checks it)
 //   -V        solve the full-board table first and check against that (small boards)
 //   -r and -V need a full-board table (board_truth.hpp): boards up to 25 points.
 //   -C FILE   after a proof, write it as a certificate (certificate.hpp): the positions of a proof

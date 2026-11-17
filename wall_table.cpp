@@ -1,5 +1,5 @@
 // Region + white wall table for every komi at once (see wall_table.hpp). The one generator of the
-// tables forward_solve reads (-T).
+// tables forward_solve reads (-T). table_verify.cpp checks a dump on its own (least fixpoint).
 //   g++ -std=c++20 -O3 -march=native -fopenmp -DRM=5 -DRN=5 wall_table.cpp -o wall_table && ./wall_table -d t.bin
 // RM x RN is the table board: the region is its first RM - 2 rows, then the wall row and an empty row.
 // Contract tables (contract_bound.hpp): -DCCOL=k -DCTIER=0 or 2, the contract stone in column k

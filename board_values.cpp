@@ -12,7 +12,8 @@
 //   ./board_values -m 16        every board with at most 16 points (rows <= columns)
 //   -v                          the solver's progress (sweeps)
 //   -d DIR                      after solving, dump each board's table to DIR/board-MxN.bin (dense:
-//                               6 bits per white-to-move state; 5x5 is about 43 GB)
+//                               6 bits per white-to-move state; 5x5 is about 43 GB; table_verify.cpp
+//                               checks a dump on its own)
 //   -r DIR                      read the tables from DIR instead of solving (for the printout)
 // Boards up to 25 points (the index has 2^points entries per black mask).
 #include "wall_table.hpp"

@@ -10,7 +10,7 @@
 #include <vector>
 
 // ---------------------------------------------------------------------------
-// ForwardSolve vs the full-board table (BoardTruth: BoardTable, whose dumps board_verify checks).
+// ForwardSolve vs the full-board table (BoardTruth: BoardTable, whose dumps table_verify checks).
 // From random domain states, solve for both provers and compare with the table; every result the
 // search stores and every adjudication is checked too (verify hook).
 //   plain:   the plain game, one search and on the job tree (1 and 2 threads);

@@ -5,7 +5,7 @@
 
 // ============================================================================
 // FastMarkov: bitmask implementation of the game for everything that plays it (the search, the
-// table engine, board_verify): RefGameMarkov's game, plain (S = C = 0, the default) or painted
+// table engine, table_verify): RefGameMarkov's game, plain (S = C = 0, the default) or painted
 // (G_S, with the immortal painting white stones S and the immortal black stones C as compile-time
 // masks). test_fast_markov.cpp checks it against RefGameMarkov with the same S and C, move by move,
 // and the overlay. The table engine plays it on its board without the empty last row, S = the

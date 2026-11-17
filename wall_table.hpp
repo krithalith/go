@@ -842,29 +842,53 @@ struct WallTable {
         }
         for (auto *v : {&offset, &presX, &pval, &koKey, &kval, &koDir}) adviseHuge(v->data(), v->size() * 8);
     }
-    int slotGet(u64 slot) const { // the level of a non-ko slot
+    // Where a packed value is: a non-ko slot's in pval, a ko state's in kval (NOWHERE: not stored,
+    // the bottom).
+    static constexpr u64 NOWHERE = ~0ULL;
+    u64 slotPos(u64 slot) const {
         const u64 wi = slot >> 6, j = wi >> 6, pw = presX[2 * j];
-        if (!(pw >> (wi & 63) & 1)) return 0;
+        if (!(pw >> (wi & 63) & 1)) return NOWHERE;
         const u64 r = presX[2 * j + 1] + __builtin_popcountll(pw & ((1ULL << (wi & 63)) - 1));
         const u64 *line = &blk[8 * (r / 7)];
         const u64 wd = line[1 + r % 7];
-        if (!(wd >> (slot & 63) & 1)) return 0;
+        if (!(wd >> (slot & 63) & 1)) return NOWHERE;
         u64 i = line[0] + __builtin_popcountll(wd & ((1ULL << (slot & 63)) - 1));
         for (u64 k = 0; k < r % 7; k++) i += __builtin_popcountll(line[1 + k]);
-        return pget(pval, i);
+        return i;
     }
-    int koGet(u64 slot, int ko) const {
+    u64 koPos(u64 slot, int ko) const {
         const u64 key = slot << 5 | (u64)ko, k = key >> koShift;
-        if (k + 1 >= koDir.size()) return 0;
+        if (k + 1 >= koDir.size()) return NOWHERE;
         const auto lo = koKey.begin() + (long long)koDir[k], hi = koKey.begin() + (long long)koDir[k + 1];
         const auto it = std::lower_bound(lo, hi, key);
-        return it != hi && *it == key ? pget(kval, (u64)(it - koKey.begin())) : 0;
+        return it != hi && *it == key ? (u64)(it - koKey.begin()) : NOWHERE;
+    }
+    int slotGet(u64 slot) const { // the level of a non-ko slot
+        const u64 i = slotPos(slot);
+        return i == NOWHERE ? 0 : pget(pval, i);
+    }
+    int koGet(u64 slot, int ko) const {
+        const u64 i = koPos(slot, ko);
+        return i == NOWHERE ? 0 : pget(kval, i);
     }
     int packedGet(u32 b, u32 w, int ko) const {
         canon(b, w, ko);
         const u64 slot = offset[b] + _pext_u32(w, (u32)REGION & ~b);
         return ko >= 0 ? koGet(slot, ko) : slotGet(slot);
     }
+    // For a checker (table_verify.cpp): every stored value has a position 0 .. positions() - 1;
+    // the position of a white-to-move state (any orientation; NOWHERE: not stored, the bottom), and
+    // the value at a position. A packed table stores the states above the bottom; a dense one all.
+    u64 positions() const { return packed ? nAlive + koKey.size() : nStates; }
+    u64 position(u32 b, u32 w, int ko) const {
+        if (!packed) return index(b, w, ko);
+        canon(b, w, ko);
+        const u64 slot = offset[b] + _pext_u32(w, (u32)REGION & ~b);
+        if (ko < 0) return slotPos(slot);
+        const u64 i = koPos(slot, ko);
+        return i == NOWHERE ? NOWHERE : nAlive + i;
+    }
+    int valueAt(u64 p) const { return !packed ? get(p) : p < nAlive ? pget(pval, p) : pget(kval, p - nAlive); }
     // Dense values (after a solve) -> packed. Keeps the dense table.
     void pack() {
         const long long nb = 1LL << RC;
