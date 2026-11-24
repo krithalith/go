@@ -199,7 +199,7 @@ struct TableOf : Table {
 // km); nullptr: no such table fits the board.
 template <int TN, int TMMAX, int TM = 3, int K = 0>
 static Table *make(int tm, int ct, int tier, bool km) {
-    if constexpr (TM > TMMAX || (TM - 2) * TN > MAX_REGION || TN < 3) return nullptr;
+    if constexpr (TM > TMMAX || (TM - 2) * TN > MAX_REGION || TN < 2) return nullptr;
     else if (tm != TM) return make<TN, TMMAX, TM + 1>(tm, ct, tier, km);
     else if (ct < 0) return km ? (Table *)new TableOf<TM, TN, -1, 0, 1> : new TableOf<TM, TN, -1, 0, 0>;
     else if constexpr (K < (TN + 1) / 2) {

@@ -77,7 +77,7 @@ struct WallTable {
     using u8  = uint8_t;
     static constexpr int M = M_, N = N_, FR = FR_, C = M * N, RC = (M - FR) * N;
     static_assert(FR == 2 || FR == 0, "WallTable: 2 frame rows (wall table) or none (full board)");
-    static_assert(FR == 0 || (M >= 3 && N >= 3), "WallTable: a wall table needs a region row and a 3-wide board");
+    static_assert(FR == 0 || (M >= 3 && N >= 2), "WallTable: a wall table needs a region row and a 2-wide board");
     static_assert(FR == 2 || CT_ < 0, "WallTable: a full board has no contract stone");
     static_assert(M >= 1 && N >= 1 && C <= 64 && RC <= MAX_REGION, "WallTable: board must fit 64 bits, region 30");
     // Contract stone (see the top of the file): column CT (-1: none), tier 0 or 2.
