@@ -36,6 +36,7 @@
 #include <string>
 #include <unordered_map>
 #include <parallel/algorithm>
+#include <sys/mman.h>
 #include <vector>
 
 template <int M, int N, float Komi>
@@ -177,11 +178,21 @@ struct Certificate {
             __gnu_parallel::sort(v.begin(), v.end(), [](const Rec &a, const Rec &b) { return a.key < b.key || (a.key == b.key && a.rank < b.rank); },
                                  __gnu_parallel::balanced_quicksort_tag());
             v.erase(std::unique(v.begin(), v.end(), [](const Rec &a, const Rec &b) { return a.key == b.key; }), v.end());
+            // unique() keeps the whole buffer allocated (a key is often recorded twice): give the
+            // pages past the end back to the system, without a copy.
+            const uintptr_t page = 4096, end = (uintptr_t)(v.data() + v.size()), cap = (uintptr_t)(v.data() + v.capacity());
+            const uintptr_t from = (end + page - 1) & ~(page - 1), to = cap & ~(page - 1);
+            if (to > from) madvise((void *)from, to - from, MADV_DONTNEED);
             return true;
         }
-        u32 get(Key k) const {
+        size_t find(Key k) const { // the index of k, or NONE
             auto it = std::lower_bound(v.begin(), v.end(), k, [](const Rec &r, Key key) { return r.key < key; });
-            return it != v.end() && it->key == k ? it->rank : F::NORANK;
+            return it != v.end() && it->key == k ? (size_t)(it - v.begin()) : NONE;
+        }
+        static constexpr size_t NONE = ~(size_t)0;
+        u32 get(Key k) const {
+            const size_t i = find(k);
+            return i != NONE ? v[i].rank : F::NORANK;
         }
         size_t size() const { return v.size(); }
     };
@@ -189,12 +200,20 @@ struct Certificate {
         const Ranks &log;
         Adjudicate adj;
         int prover;
-        std::unordered_map<Key, u32, typename F::KeyHash> done;
+        // The entries made: a bit per record (an entry's rank is its recorded rank), and the
+        // adjudicated moves (rank 0, not walked) in a small map.
+        std::vector<u64> doneBits;
+        u64 nDone = 0;
+        std::unordered_map<Key, u32, typename F::KeyHash> adjudicated;
+        bool isDone(size_t i) const { return doneBits[i >> 6] >> (i & 63) & 1; }
+        void setDone(size_t i) {
+            if (!isDone(i)) doneBits[i >> 6] |= 1ULL << (i & 63), nDone++;
+        }
         u64 nodes = 0;
         std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
         double lastPrint = 0;
 
-        Builder(const Ranks &l, Adjudicate a, int p) : log(l), adj(std::move(a)), prover(p) {}
+        Builder(const Ranks &l, Adjudicate a, int p) : log(l), adj(std::move(a)), prover(p), doneBits((l.size() + 63) / 64) {}
         bool proverWins(int a) const { return a == (prover == 1 ? 1 : -1); }
         bool endWins(PlayResult r) const { return (r == WIN) == (prover == 1); }
 
@@ -203,13 +222,14 @@ struct Certificate {
         long peek(const St &c, PlayResult r, Key &k, bool &walk) {
             walk = false;
             if (r != OTHER) return endWins(r) ? 0 : -1;
-            k = keyOf(c);
-            if (auto it = done.find(k); it != done.end()) return it->second;
+            k              = keyOf(c);
+            const size_t i = log.find(k);
+            if (i != Ranks::NONE && isDone(i)) return log.v[i].rank;
+            if (adjudicated.count(k)) return 0;
             if (int a = adj(c, nullptr)) return proverWins(a) ? 0 : -1;
-            const u32 rk = log.get(k);
-            if (rk >= F::NORANK) return -1;
+            if (i == Ranks::NONE) return -1;
             walk = true;
-            return rk;
+            return log.v[i].rank;
         }
         // Make s (key k, logged with rank rk) an entry, and what backs it. False if the log does
         // not back it (a bug: never expected).
@@ -244,9 +264,9 @@ struct Certificate {
                 if (bwalk) {
                     if (!node(kids[bi].c, bk, (u32)best)) return false;
                 } else if (best == 0 && kids[bi].r == OTHER)
-                    done.emplace(bk, 0); // the move (adjudicated), for certificate_line
+                    adjudicated.emplace(bk, 0); // the move (adjudicated), for certificate_line
             }
-            done[k] = rk;
+            setDone(log.find(k)); // k is a record, with rank rk
             return true;
         }
         bool fail(const St &s, u32 rk) {
@@ -259,7 +279,7 @@ struct Certificate {
             const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             if (t - lastPrint < 30) return;
             lastPrint = t;
-            printf("    certificate: %zu entries [%.0fs]\n", done.size(), t);
+            printf("    certificate: %llu entries [%.0fs]\n", (unsigned long long)(nDone + adjudicated.size()), t);
         }
     };
     // Returns false if the records do not hold the start (they must, after a proof).
@@ -274,8 +294,16 @@ struct Certificate {
             ok = r < F::NORANK && b.node(start, root, r);
             if (r >= F::NORANK) printf("  *** certificate: the start is not in the proof records\n");
         }
-        entries.assign(b.done.begin(), b.done.end());
-        std::sort(entries.begin(), entries.end());
+        // The records are sorted by key, so the walked entries come out sorted; the adjudicated
+        // moves are merged in.
+        entries.clear();
+        entries.reserve(b.nDone + b.adjudicated.size());
+        for (size_t i = 0; i < log.size(); i++)
+            if (b.isDone(i)) entries.emplace_back(log.v[i].key, log.v[i].rank);
+        const size_t walked = entries.size();
+        entries.insert(entries.end(), b.adjudicated.begin(), b.adjudicated.end());
+        std::sort(entries.begin() + walked, entries.end());
+        std::inplace_merge(entries.begin(), entries.begin() + walked, entries.end());
         const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - b.t0).count();
         printf("  certificate         %zu entries, start rank %u, from the records of %zu positions [%.0fs]\n", entries.size(), r,
                log.size(), t);
