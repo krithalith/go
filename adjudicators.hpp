@@ -157,7 +157,7 @@ private:
         constexpr int D = COLS ? BN : BM, W = COLS ? BM : BN;
         bool ok  = true;
         auto one = [&]<int RA>() {
-            if constexpr (RA * W <= MAX_REGION && (D - RA) * W <= MAX_REGION && W >= 3) {
+            if constexpr (RA * W <= MAX_REGION && (D - RA) * W <= MAX_REGION && W >= 2) {
                 using CB  = ContractBound<BM, BN, RA, BKOMI, COLS>;
                 auto need = CB::needed();
                 std::vector<std::tuple<int, int, int, int>> missing;
@@ -231,7 +231,7 @@ private:
         constexpr int D = COLS ? BN : BM, W = COLS ? BM : BN;
         auto one = [&]<int RA>() {
             constexpr int RB = D - RA;
-            if constexpr (RA >= 1 && RB >= RA && RA * W <= MAX_REGION && RB * W <= MAX_REGION && W >= 3) {
+            if constexpr (RA >= 1 && RB >= RA && RA * W <= MAX_REGION && RB * W <= MAX_REGION && W >= 2) {
                 auto ia = plainTables.find({RA + 2, W, 1}), ib = plainTables.find({RB + 2, W, 1});
                 if (ia == plainTables.end() || ib == plainTables.end()) return;
                 using SB = SplitBound<BM, BN, RA, BKOMI, COLS>;
