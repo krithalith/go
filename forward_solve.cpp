@@ -236,11 +236,10 @@ int main(int argc, char **argv) {
         if (ranks.load(records.c_str())) {
             printf("  proof records       read: %zu positions [%.0fs]\n", ranks.size(),
                    std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
-            onBigStack([&] { ok = cert.extract(ranks, start, prover, decideOne, names); });
+            onBigStack([&] { ok = cert.extractTo(ranks, start, prover, decideOne, names, certPath.c_str()); });
         }
         if (!ok) printf("  *** certificate: no certificate (see above)\n");
-        else if (cert.write(certPath.c_str())) printf("  certificate written to %s\n", certPath.c_str());
-        else ok = false, printf("  *** the certificate could not be written to %s\n", certPath.c_str());
+        else printf("  certificate written to %s\n", certPath.c_str());
         return ok;
     };
     if (!recordsPath.empty()) { // a certificate from an earlier search's records, no search

@@ -175,8 +175,9 @@ struct Certificate {
             fclose(f);
             if (!ok) { fprintf(stderr, "%s: could not be read\n", path); return false; }
             // In place (a quicksort, no second copy): the least rank of a key first, then one per key.
-            __gnu_parallel::sort(v.begin(), v.end(), [](const Rec &a, const Rec &b) { return a.key < b.key || (a.key == b.key && a.rank < b.rank); },
-                                 __gnu_parallel::balanced_quicksort_tag());
+            auto less = [](const Rec &a, const Rec &b) { return a.key < b.key || (a.key == b.key && a.rank < b.rank); };
+            if (!std::is_sorted(v.begin(), v.end(), less)) // dedup_records output is sorted already
+                __gnu_parallel::sort(v.begin(), v.end(), less, __gnu_parallel::balanced_quicksort_tag());
             v.erase(std::unique(v.begin(), v.end(), [](const Rec &a, const Rec &b) { return a.key == b.key; }), v.end());
             // unique() keeps the whole buffer allocated (a key is often recorded twice): give the
             // pages past the end back to the system, without a copy.
@@ -283,17 +284,55 @@ struct Certificate {
         }
     };
     // Returns false if the records do not hold the start (they must, after a proof).
+    // The walk from the start; r: the start's rank (0 if adjudicated).
+    bool walk(Builder &b, const Ranks &log, const St &start, Adjudicate &adj, u32 &r) {
+        r = 0;
+        if (int a = adj(start, nullptr)) return b.proverWins(a);
+        r = log.get(root);
+        if (r >= F::NORANK) printf("  *** certificate: the start is not in the proof records\n");
+        return r < F::NORANK && b.node(start, root, r);
+    }
+    // As extract() and write(), without holding the entries in memory: from the walk's marks
+    // straight to the file (the records are sorted by key; the adjudicated moves are merged in).
+    bool extractTo(const Ranks &log, const St &start, int proverColour, Adjudicate adj, std::string adjName, const char *path) {
+        prover = proverColour, root = keyOf(start), name = std::move(adjName);
+        Builder b(log, adj, prover);
+        u32 r;
+        if (!walk(b, log, start, adj, r)) return false;
+        std::vector<std::pair<Key, u32>> extra(b.adjudicated.begin(), b.adjudicated.end());
+        std::sort(extra.begin(), extra.end());
+        FILE *f = fopen(path, "wb");
+        if (!f) { perror(path); return false; }
+        Header h;
+        h.prover = (u32)prover, h.nameLen = (u32)name.size(), h.count = b.nDone + extra.size(), h.rootLo = lo(root), h.rootHi = hi(root);
+        bool ok = fwrite(&h, sizeof h, 1, f) == 1 && fwrite(name.data(), 1, name.size(), f) == name.size();
+        std::vector<Rec> buf;
+        buf.reserve(1u << 20);
+        size_t i = 0, j = 0;
+        auto flush = [&] { ok = ok && fwrite(buf.data(), sizeof(Rec), buf.size(), f) == buf.size(), buf.clear(); };
+        while (ok) {
+            while (i < log.size() && !b.isDone(i)) i++;
+            const bool fromLog = i < log.size() && (j == extra.size() || log.v[i].key < extra[j].first);
+            if (!fromLog && j == extra.size()) break;
+            const Key k  = fromLog ? log.v[i].key : extra[j].first;
+            const u32 rk = fromLog ? log.v[i].rank : extra[j].second;
+            fromLog ? i++ : j++;
+            buf.push_back({lo(k), hi(k), rk});
+            if (buf.size() == buf.capacity()) flush();
+        }
+        flush();
+        if (!ok) perror(path);
+        ok = fclose(f) == 0 && ok;
+        const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - b.t0).count();
+        printf("  certificate         %llu entries, start rank %u, from the records of %zu positions [%.0fs]\n", (unsigned long long)h.count, r,
+               log.size(), t);
+        return ok;
+    }
     bool extract(const Ranks &log, const St &start, int proverColour, Adjudicate adj, std::string adjName) {
         prover = proverColour, root = keyOf(start), name = std::move(adjName);
         Builder b(log, adj, prover);
-        bool ok;
-        u32 r = 0;
-        if (int a = adj(start, nullptr)) ok = b.proverWins(a);
-        else {
-            r  = log.get(root);
-            ok = r < F::NORANK && b.node(start, root, r);
-            if (r >= F::NORANK) printf("  *** certificate: the start is not in the proof records\n");
-        }
+        u32 r;
+        const bool ok = walk(b, log, start, adj, r);
         // The records are sorted by key, so the walked entries come out sorted; the adjudicated
         // moves are merged in.
         entries.clear();
