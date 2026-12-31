@@ -5,7 +5,8 @@
 // the two: optimal play as far as the two komis can tell.
 //   g++ -std=c++20 -O3 -march=native -fopenmp -DRM=6 -DRN=6 -DKOMIB=3.5f -DKOMIW=4.5f certificate_line.cpp -o cline
 //   ./cline BLACK.cert WHITE.cert [-S MOVES] [-boards] [-T PATH]... [-maxply N]
-// -S       the start the certificates were made from (as forward_solve -S)
+// -S       the start (as forward_solve -S): each certificate's own start, or a position that is
+//          an entry of it (e.g. black's proof after a first move, white's from the empty board)
 // In a proof, each move is the proof's child with the lowest rank (the fastest way to a decided
 // position); ties: the first in move-generator order.
 // -boards  print the board after every move
@@ -83,7 +84,11 @@ int main(int argc, char **argv) {
         });
         if (!ok) { fprintf(stderr, "-S: illegal move, or the game ends\n"); return 2; }
     }
-    if (CB::keyOf(s) != black.root || CW::keyOf(toW(s)) != white.root) { fprintf(stderr, "the certificates are not for this start (-S)\n"); return 2; }
+    // The start must be each certificate's own start, or an entry of it (a black proof made after a
+    // first move, with a white proof from the empty board: -S that move).
+    const bool inB = CB::keyOf(s) == black.root || black.rankOf(CB::keyOf(s)) >= 0;
+    const bool inW = CW::keyOf(toW(s)) == white.root || white.rankOf(CW::keyOf(toW(s))) >= 0;
+    if (!inB || !inW) { fprintf(stderr, "the certificates are not for this start (-S), nor hold it as an entry\n"); return 2; }
     printf("%dx%d: black's proof at komi %.1f (%zu entries), white's at komi %.1f (%zu entries)\n", RM, RN, black.komi,
            black.entries.size(), white.komi, white.entries.size());
 
