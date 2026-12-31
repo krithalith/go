@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite it as below."
+title: "Solving small-board Go under basic ko"
+authors:
+  - family-names: "van Teutem"
+    given-names: "Kiefer"
+license: MIT
+repository-code: "https://github.com/krithalith/go"
+version: "1.0"
+date-released: "2026-12-31"
